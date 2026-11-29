@@ -20,8 +20,8 @@ const route = useRoute();
 const router = useRouter();
 
 const NAV = [
-  { name: 'inicio', label: 'Inicio', icon: 'wallet' },
   { name: 'movimientos', label: 'Movimientos', icon: 'list' },
+  { name: 'personal', label: 'Personal', icon: 'wallet' },
   { name: 'panel-hogar', label: 'Hogar', icon: 'home', incluye: ['configuracion-hogar', 'hogar-seccion'] },
   { name: 'analisis', label: 'Análisis', icon: 'chart', incluye: ['configuracion-personal'] },
   { name: 'patrimonio', label: 'Patrimonio', icon: 'trendingUp', incluye: ['tarjetas'] },

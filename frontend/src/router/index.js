@@ -27,10 +27,11 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    // Ya no hay una pantalla de Inicio: se entra a Movimientos (la primera
+    // pestaña). El resto de la app sigue usando el nombre 'inicio'.
     path: '/',
     name: 'inicio',
-    component: () => import('../views/InicioView.vue'),
-    meta: { requiresAuth: true, requiresHogar: true },
+    redirect: (to) => ({ name: 'movimientos', query: to.query, hash: to.hash }),
   },
   {
     // Toda la caja personal (#gasto-<id> / #ingreso-<id> resalta uno; ?desde=&hasta= filtra).
@@ -47,15 +48,15 @@ const routes = [
     meta: { requiresAuth: true, requiresHogar: true },
   },
   {
-    // Antes "Personal" era una sola pantalla: los enlaces viejos (avisos,
-    // notificaciones) a un movimiento van a Movimientos; el resto, a Inicio.
+    // Página base de lo personal: Disponible, "Para pagar" y una entrada a
+    // Análisis, Tarjetas, Patrimonio y Configuración. Los enlaces viejos a un
+    // movimiento (/personal#gasto-<id>, de avisos y notificaciones) van a
+    // Movimientos.
     path: '/personal',
-    name: 'panel-personal',
-    redirect: (to) => {
-      if (to.hash) return { name: 'movimientos', hash: to.hash, query: {} };
-      if (to.query.registrar) return { name: 'inicio', query: { registrar: to.query.registrar } };
-      return { name: 'inicio', query: {} };
-    },
+    name: 'personal',
+    component: () => import('../views/PersonalView.vue'),
+    meta: { requiresAuth: true, requiresHogar: true },
+    beforeEnter: (to) => (to.hash ? { name: 'movimientos', hash: to.hash, query: {} } : true),
   },
   {
     path: '/personal/configuracion',
