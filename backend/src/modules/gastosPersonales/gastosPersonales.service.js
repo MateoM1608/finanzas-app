@@ -9,6 +9,15 @@ const INCLUDE_GASTO = {
   metodoPago: true,
   categoria: true,
   compra: { select: { id: true, numeroCuotas: true, modoCobro: true } },
+  // Cuota de una compra a cuotas del hogar que pagó este usuario: Movimientos
+  // la agrupa con las demás cuotas de esa compra.
+  pagoGastoHogar: {
+    select: {
+      compraId: true,
+      numeroCuota: true,
+      compra: { select: { id: true, item: true, numeroCuotas: true, fechaCompra: true, montoTotal: true } },
+    },
+  },
   registradoPor: { select: { id: true, nombre: true } },
 };
 

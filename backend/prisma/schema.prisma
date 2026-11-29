@@ -863,6 +863,10 @@ model CompraCuotasPersonal {
   descripcion        String
   montoTotal         Int              @map("monto_total")
   numeroCuotas       Int              @map("numero_cuotas")
+  // Día de la compra (Movimientos la muestra en esa fecha, con su avance).
+  // Las compras anteriores a 2026-12-11 la tienen estimada (día en que se
+  // registraron, o la primera cuota si es antes).
+  fechaCompra        DateTime?        @map("fecha_compra")
   fechaPrimeraCuota  DateTime         @map("fecha_primera_cuota")
   modoCobro          ModoFijoPersonal @map("modo_cobro")
   metodoPagoId       String?          @map("metodo_pago_id")

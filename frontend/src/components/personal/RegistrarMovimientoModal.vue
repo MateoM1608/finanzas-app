@@ -147,7 +147,7 @@ function llenarDesdeGasto(gasto) {
 function llenarDesdeCompra(compra) {
   const metodo = metodos.value.find((m) => m.id === compra.metodoPagoId);
   gMonto.value = String(compra.montoTotal);
-  gFecha.value = String(compra.creadoEn ?? compra.fechaPrimeraCuota).slice(0, 10);
+  gFecha.value = String(compra.fechaCompra ?? compra.creadoEn ?? compra.fechaPrimeraCuota).slice(0, 10);
   gDescripcion.value = compra.descripcion ?? '';
   gCategoriaId.value = compra.categoriaId ?? '';
   gMetodoPagoId.value = compra.metodoPagoId ?? '';
@@ -204,6 +204,7 @@ function payloadCompra(explicito, reg = null) {
     descripcion: gDescripcion.value.trim(),
     montoTotal: Number(gMonto.value),
     numeroCuotas: Number(gNumeroCuotas.value),
+    fechaCompra: gFecha.value,
     fechaPrimeraCuota: gPrimeraCuota.value,
     modoCobro: gModoCobro.value,
     cuotasPagadasAntes: gEnCurso.value ? Number(gCuotasPagadas.value) || 0 : 0,
@@ -245,6 +246,7 @@ async function guardarGasto() {
   } else if (compraBloqueada.value) {
     await actualizarCompraPersonal(reg.id, {
       descripcion: gDescripcion.value.trim(),
+      fechaCompra: gFecha.value,
       categoriaId: gCategoriaId.value || null,
       metodoPagoId: gMetodoPagoId.value || null,
       esObligatorio: gEsObligatorio.value,
@@ -367,7 +369,7 @@ const titulo = computed(() => {
         placeholder="30000"
         :hint="gEnDolares ? 'Sale de los dólares y la tasa; corrígelo si tu banco lo pasó distinto.' : ''"
       />
-      <FormField v-model="gFecha" type="date" label="Fecha" required />
+      <FormField v-model="gFecha" type="date" :label="gACuotas ? 'Fecha de compra' : 'Fecha'" required />
       <div class="sm:col-span-2">
         <FormField v-model="gDescripcion" :label="gACuotas ? 'Descripción' : 'Descripción (opcional)'" placeholder="Ej. Mercado, Netflix…" />
       </div>

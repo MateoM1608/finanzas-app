@@ -127,11 +127,70 @@ function coincide(m) {
   return [m.descripcion, m.categoria?.nombre, m.metodoPago?.nombre].some((t) => normalizar(t).includes(q));
 }
 
-// Las cuotas futuras de una compra no se listan hasta su fecha (están en A cuotas).
+// Las cuotas futuras de una compra o un préstamo no cuentan hasta su fecha.
 const gastosALaFecha = computed(() => {
   const hoy = hoyISO();
-  return gastos.value.filter((g) => (!g.compraId && !g.prestamoId) || g.fecha.slice(0, 10) <= hoy);
+  return gastos.value.filter((g) => (!claveCompra(g) && !g.prestamoId) || g.fecha.slice(0, 10) <= hoy);
 });
+
+// --- Compras a cuotas: una sola fila en la fecha de compra, con su avance ---
+// Personales (compraId) y las cuotas del hogar que pagó este usuario
+// (pagoGastoHogar.compraId). Las cuotas no se listan sueltas.
+function claveCompra(g) {
+  if (g.compraId) return `p-${g.compraId}`;
+  if (g.pagoGastoHogar?.compraId) return `h-${g.pagoGastoHogar.compraId}`;
+  return null;
+}
+const numeroCuota = (g) => g.numeroCuota ?? g.pagoGastoHogar?.numeroCuota ?? 0;
+const comprasAgrupadas = computed(() => {
+  const mapa = new Map();
+  for (const g of gastos.value) {
+    const clave = claveCompra(g);
+    if (!clave) continue;
+    let grupo = mapa.get(clave);
+    if (!grupo) {
+      const compra = g.compraId ? compras.value.find((c) => c.id === g.compraId) ?? null : null;
+      const compraHogar = g.compraId ? null : g.pagoGastoHogar.compra;
+      grupo = {
+        id: clave,
+        esHogar: !g.compraId,
+        compra,
+        descripcion: compra?.descripcion ?? compraHogar?.item ?? g.descripcion,
+        fecha: compra?.fechaCompra ?? compraHogar?.fechaCompra ?? compra?.creadoEn ?? g.fecha,
+        creadoEn: compra?.creadoEn ?? g.creadoEn,
+        antes: compra?.cuotasPagadasAntes ?? 0,
+        categoriaId: g.categoriaId,
+        categoria: g.categoria,
+        metodoPagoId: g.metodoPagoId,
+        metodoPago: g.metodoPago,
+        montoUsd: compra?.montoUsd ?? null,
+        cuotas: [],
+      };
+      mapa.set(clave, grupo);
+    }
+    grupo.cuotas.push(g);
+  }
+  for (const grupo of mapa.values()) {
+    grupo.cuotas.sort((a, b) => numeroCuota(a) - numeroCuota(b) || String(a.fecha).localeCompare(String(b.fecha)));
+    const pagadas = grupo.cuotas.filter((q) => q.estado === 'pagado');
+    grupo.monto = grupo.cuotas.reduce((a, q) => a + q.monto, 0);
+    grupo.pagado = pagadas.reduce((a, q) => a + q.monto, 0);
+    grupo.pendiente = grupo.monto - grupo.pagado;
+    grupo.pagadas = grupo.antes + pagadas.length;
+    grupo.total = grupo.antes + grupo.cuotas.length;
+    grupo.porcentaje = grupo.total ? Math.round((grupo.pagadas / grupo.total) * 100) : 0;
+    grupo.completa = grupo.pagadas >= grupo.total;
+  }
+  return mapa;
+});
+
+// Etiqueta de un gasto: lo que ya salió de una cuenta, lo pendiente, y las
+// compras con tarjeta (su plata sale cuando se paga la tarjeta).
+function etiquetaGasto(mov) {
+  if (mov.estado === 'pendiente') return { texto: 'Pendiente', clase: 'badge-warning' };
+  if (mov.metodoPago?.tipo === 'tarjeta_credito') return { texto: 'Con tarjeta', clase: 'badge-neutral' };
+  return { texto: 'Pagado', clase: 'badge-positive' };
+}
 
 function porFechaDesc(a, b) {
   const fa = String(a.mov.fecha).slice(0, 10);
@@ -140,9 +199,11 @@ function porFechaDesc(a, b) {
   return String(b.mov.creadoEn ?? '').localeCompare(String(a.mov.creadoEn ?? ''));
 }
 const filas = computed(() => {
-  const g = tab.value === 'ingresos' ? [] : gastosALaFecha.value.filter(coincide).map((mov) => ({ tipo: 'gasto', mov }));
+  const sueltos = gastosALaFecha.value.filter((g) => !claveCompra(g));
+  const g = tab.value === 'ingresos' ? [] : sueltos.filter(coincide).map((mov) => ({ tipo: 'gasto', mov }));
+  const c = tab.value === 'ingresos' ? [] : [...comprasAgrupadas.value.values()].filter(coincide).map((mov) => ({ tipo: 'grupo', mov }));
   const i = tab.value === 'gastos' ? [] : ingresos.value.filter(coincide).map((mov) => ({ tipo: 'ingreso', mov }));
-  return [...g, ...i].sort(porFechaDesc);
+  return [...g, ...c, ...i].sort(porFechaDesc);
 });
 
 // Agrupadas por día, como un extracto.
@@ -172,12 +233,16 @@ const grupos = computed(() => {
   return res;
 });
 
+// Lo que salió se cuenta cuota por cuota en su fecha (no la compra entera el
+// día en que se hizo), así una compra a 12 cuotas no infla un solo mes.
 const totales = computed(() => {
   let entradas = 0;
   let salidas = 0;
-  for (const { tipo, mov } of filas.value) {
-    if (tipo === 'ingreso' && mov.estado === 'recibido') entradas += mov.monto;
-    if (tipo === 'gasto' && mov.estado === 'pagado') salidas += mov.monto;
+  if (tab.value !== 'gastos') {
+    for (const mov of ingresos.value) if (mov.estado === 'recibido' && coincide(mov)) entradas += mov.monto;
+  }
+  if (tab.value !== 'ingresos') {
+    for (const mov of gastosALaFecha.value) if (mov.estado === 'pagado' && coincide(mov)) salidas += mov.monto;
   }
   return { entradas, salidas };
 });
@@ -200,6 +265,18 @@ function abrirDetalle(fila) {
   error.value = '';
   detalle.value = fila;
 }
+// Desde la pestaña A cuotas: la misma vista de la compra con sus cuotas.
+function abrirCompra(compra) {
+  const grupo = comprasAgrupadas.value.get(`p-${compra.id}`);
+  abrirDetalle(grupo ? { tipo: 'grupo', mov: grupo } : { tipo: 'compra', mov: compra });
+}
+// Al recargar, el detalle abierto de una compra se refresca.
+watch(comprasAgrupadas, (mapa) => {
+  if (detalle.value?.tipo === 'grupo') {
+    const nuevo = mapa.get(detalle.value.mov.id);
+    detalle.value = nuevo ? { tipo: 'grupo', mov: nuevo } : null;
+  }
+});
 
 const compraDelDetalle = computed(() =>
   detalle.value?.tipo === 'gasto' && detalle.value.mov.compraId
@@ -292,7 +369,8 @@ async function onEliminarCompra(compra) {
 function onEditar() {
   const { tipo, mov } = detalle.value;
   detalle.value = null;
-  if (tipo === 'compra') editarCompraPersonal(mov);
+  if (tipo === 'grupo') editarCompraPersonal(mov.compra);
+  else if (tipo === 'compra') editarCompraPersonal(mov);
   else if (tipo === 'gasto') editarGastoPersonal(mov);
   else editandoIngreso.value = mov;
 }
@@ -323,12 +401,16 @@ useAncla(
     if (!m) return null;
     const gasto = gastos.value.find((g) => g.id === m[1]);
     if (!gasto) return null;
-    if (!gastosALaFecha.value.some((g) => g.id === gasto.id)) {
-      if (!gasto.compraId) return null;
-      tab.value = 'compras';
+    const clave = claveCompra(gasto);
+    if (clave) {
+      if (tab.value !== 'todos') tab.value = 'todos';
+      if (!filas.value.some((f) => f.tipo === 'grupo' && f.mov.id === clave)) limpiarFiltros();
+      const idx = filas.value.findIndex((f) => f.tipo === 'grupo' && f.mov.id === clave);
+      if (idx >= limite.value) limite.value = idx + 1;
       await nextTick();
-      return `compra-${gasto.compraId}`;
+      return `grupo-${clave}`;
     }
+    if (!gastosALaFecha.value.some((g) => g.id === gasto.id)) return null;
     if (tab.value !== 'todos') tab.value = 'todos';
     if (!filas.value.some((f) => f.tipo === 'gasto' && f.mov.id === gasto.id)) limpiarFiltros();
     const idx = filas.value.findIndex((f) => f.tipo === 'gasto' && f.mov.id === gasto.id);
@@ -452,7 +534,42 @@ function iconoDe(tipo, mov) {
           <h2 class="mb-1.5 px-1 text-[13px] font-semibold text-ink-tertiary">{{ grupo.etiqueta }}</h2>
           <ul class="card divide-y divide-border overflow-hidden">
             <li v-for="fila in grupo.filas" :id="`${fila.tipo}-${fila.mov.id}`" :key="`${fila.tipo}-${fila.mov.id}`">
+              <!-- Compra a cuotas: una fila con su avance -->
               <button
+                v-if="fila.tipo === 'grupo'"
+                type="button"
+                class="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none sm:px-5"
+                @click="abrirDetalle(fila)"
+              >
+                <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-sunken text-ink-secondary">
+                  <AppIcon :name="fila.mov.esHogar ? 'home' : 'calendar'" class="h-[18px] w-[18px]" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-baseline justify-between gap-3">
+                    <span class="truncate text-sm font-semibold text-ink-primary">{{ fila.mov.descripcion }}</span>
+                    <span class="shrink-0 text-sm font-bold text-ink-primary">−{{ formatCurrency(fila.mov.monto) }}</span>
+                  </span>
+                  <span class="mt-0.5 flex items-center justify-between gap-3 text-[13px] text-ink-tertiary">
+                    <span class="truncate">
+                      {{ fila.mov.esHogar ? 'Hogar · ' : '' }}{{ fila.mov.pagadas }}/{{ fila.mov.total }} cuotas<template v-if="fila.mov.metodoPago"> · {{ fila.mov.metodoPago.nombre }}</template>
+                    </span>
+                    <span v-if="fila.mov.completa" class="badge-positive shrink-0">Pagado</span>
+                    <span v-else class="shrink-0">Faltan {{ formatCurrency(fila.mov.pendiente) }}</span>
+                  </span>
+                  <span
+                    class="mt-2 block h-1.5 overflow-hidden rounded-full bg-surface-sunken"
+                    role="progressbar"
+                    :aria-valuenow="fila.mov.porcentaje"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    :aria-label="`${fila.mov.porcentaje} % pagado`"
+                  >
+                    <span class="block h-full rounded-full" :class="fila.mov.completa ? 'bg-positive' : 'bg-accent'" :style="{ width: `${fila.mov.porcentaje}%` }" />
+                  </span>
+                </span>
+              </button>
+              <button
+                v-else
                 type="button"
                 class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none sm:px-5"
                 @click="abrirDetalle(fila)"
@@ -466,7 +583,7 @@ function iconoDe(tipo, mov) {
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-sm font-semibold text-ink-primary">{{ tituloMovimiento(fila.mov, fila.tipo) }}</span>
                   <span class="block truncate text-[13px] text-ink-tertiary">
-                    <template v-if="fila.mov.estado === 'pendiente'"><span class="font-medium text-warning">Pendiente</span> · </template>
+                    <template v-if="fila.tipo === 'ingreso' && fila.mov.estado === 'pendiente'"><span class="font-medium text-warning">Pendiente</span> · </template>
                     <template v-if="ORIGEN_MOVIMIENTO[fila.mov.origen]">{{ ORIGEN_MOVIMIENTO[fila.mov.origen].badge }}</template>
                     <template v-else-if="fila.mov.compra">Cuota {{ fila.mov.numeroCuota }}/{{ fila.mov.compra.numeroCuotas }}</template>
                     <template v-else>{{ fila.mov.categoria?.nombre ?? (fila.tipo === 'ingreso' ? 'Ingreso' : 'Gasto') }}</template>
@@ -478,6 +595,7 @@ function iconoDe(tipo, mov) {
                     {{ fila.tipo === 'ingreso' ? '+' : '−' }}{{ formatCurrency(fila.mov.monto) }}
                   </span>
                   <span v-if="fila.mov.montoUsd" class="block text-xs text-ink-tertiary">{{ formatUsd(fila.mov.montoUsd) }}</span>
+                  <span v-if="fila.tipo === 'gasto'" class="mt-0.5 inline-block" :class="etiquetaGasto(fila.mov).clase">{{ etiquetaGasto(fila.mov).texto }}</span>
                 </span>
               </button>
             </li>
@@ -502,7 +620,7 @@ function iconoDe(tipo, mov) {
             <button
               type="button"
               class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none sm:px-5"
-              @click="abrirDetalle({ tipo: 'compra', mov: compra })"
+              @click="abrirCompra(compra)"
             >
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-sunken text-ink-secondary">
                 <AppIcon name="calendar" class="h-[18px] w-[18px]" />
@@ -571,11 +689,101 @@ function iconoDe(tipo, mov) {
     <!-- Detalle -->
     <AppModal
       v-if="detalle"
-      :title="detalle.tipo === 'compra' ? 'Compra a cuotas' : detalle.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'"
+      :title="detalle.tipo === 'compra' || detalle.tipo === 'grupo' ? 'Compra a cuotas' : detalle.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'"
       @close="detalle = null"
     >
-      <!-- Compra a cuotas -->
-      <div v-if="detalle.tipo === 'compra'" class="space-y-5">
+      <!-- Compra a cuotas con su avance y sus cuotas -->
+      <div v-if="detalle.tipo === 'grupo'" class="space-y-5">
+        <div class="text-center">
+          <p class="text-sm font-medium text-ink-secondary">{{ detalle.mov.descripcion }}</p>
+          <p class="mt-1 text-[2rem] font-extrabold tracking-tight text-ink-primary">−{{ formatCurrency(detalle.mov.monto) }}</p>
+          <p class="text-[13px] text-ink-tertiary">
+            Compra del {{ formatDate(detalle.mov.fecha) }}<template v-if="detalle.mov.esHogar"> · las cuotas del hogar que pagaste tú</template>
+          </p>
+          <div v-if="detalle.mov.completa" class="mt-2 flex justify-center">
+            <span class="badge-positive">Pagado</span>
+          </div>
+        </div>
+        <div>
+          <div class="mb-1.5 flex justify-between gap-3 text-[13px]">
+            <span class="font-medium text-ink-primary">Pagado {{ formatCurrency(detalle.mov.pagado) }}</span>
+            <span class="text-ink-tertiary">{{ detalle.mov.pagadas }} de {{ detalle.mov.total }} cuotas</span>
+          </div>
+          <div
+            class="h-2 overflow-hidden rounded-full bg-surface-sunken"
+            role="progressbar"
+            :aria-valuenow="detalle.mov.porcentaje"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-label="Avance de la compra"
+          >
+            <div class="h-full rounded-full" :class="detalle.mov.completa ? 'bg-positive' : 'bg-accent'" :style="{ width: `${detalle.mov.porcentaje}%` }" />
+          </div>
+          <p v-if="!detalle.mov.completa" class="mt-1.5 text-[13px] text-ink-tertiary">Faltan {{ formatCurrency(detalle.mov.pendiente) }}</p>
+          <p v-if="detalle.mov.antes" class="mt-1 text-[13px] text-ink-tertiary">
+            Incluye {{ detalle.mov.antes }} {{ detalle.mov.antes === 1 ? 'cuota pagada' : 'cuotas pagadas' }} antes de registrarla.
+          </p>
+        </div>
+        <ul class="panel-sunken divide-y divide-border text-sm">
+          <li v-for="q in detalle.mov.cuotas" :key="q.id">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-surface-hover"
+              @click="abrirDetalle({ tipo: 'gasto', mov: q })"
+            >
+              <span class="min-w-0">
+                <span class="block font-medium text-ink-primary">Cuota {{ numeroCuota(q) }}</span>
+                <span class="block text-[13px] text-ink-tertiary">{{ formatDate(q.fecha) }}</span>
+              </span>
+              <span class="flex shrink-0 items-center gap-2">
+                <span class="font-semibold text-ink-primary">{{ formatCurrency(q.monto) }}</span>
+                <span :class="q.estado === 'pagado' ? 'badge-positive' : 'badge-warning'">{{ q.estado === 'pagado' ? 'Pagada' : 'Pendiente' }}</span>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <dl class="panel-sunken divide-y divide-border text-sm">
+          <div v-if="detalle.mov.metodoPago" class="flex justify-between gap-3 px-4 py-2.5">
+            <dt class="text-ink-secondary">Con qué se pagó</dt>
+            <dd class="font-medium text-ink-primary">{{ detalle.mov.metodoPago.nombre }}</dd>
+          </div>
+          <div v-if="detalle.mov.compra" class="flex justify-between gap-3 px-4 py-2.5">
+            <dt class="text-ink-secondary">Cobro</dt>
+            <dd class="font-medium text-ink-primary">{{ detalle.mov.compra.modoCobro === 'automatico' ? 'Automático' : 'Manual' }}</dd>
+          </div>
+          <div v-if="detalle.mov.montoUsd" class="flex justify-between gap-3 px-4 py-2.5">
+            <dt class="text-ink-secondary">En dólares</dt>
+            <dd class="font-medium text-ink-primary">{{ formatUsd(detalle.mov.montoUsd) }}</dd>
+          </div>
+        </dl>
+        <p v-if="detalle.mov.metodoPago?.tipo === 'tarjeta_credito'" class="text-[13px] text-ink-tertiary">
+          Cada cuota cuenta como pagada en su fecha de pago; la plata sale de tu cuenta cuando registras el pago de la tarjeta.
+        </p>
+        <p v-if="detalle.mov.esHogar" class="text-[13px] text-ink-tertiary">
+          Es una compra del hogar: se edita en Hogar → Gastos. Toca una cuota para elegir con qué cuenta la pagaste.
+        </p>
+        <AlertError :message="error" />
+        <div v-if="detalle.mov.compra" class="space-y-2">
+          <button type="button" class="btn-primary w-full" @click="onEditar">
+            <AppIcon name="edit" class="h-4 w-4" /> Editar compra
+          </button>
+          <button
+            v-if="detalle.mov.compra.modoCobro !== 'manual' || !cuotasPagadas(detalle.mov.compra)"
+            type="button"
+            class="btn-danger w-full"
+            :disabled="ocupado"
+            @click="onEliminarCompra(detalle.mov.compra)"
+          >
+            <AppIcon name="trash" class="h-4 w-4" /> Eliminar
+          </button>
+        </div>
+        <router-link v-else-if="detalle.mov.esHogar" :to="{ name: 'hogar-seccion', params: { seccion: 'gastos' } }" class="btn-secondary w-full">
+          Ver en Hogar
+        </router-link>
+      </div>
+
+      <!-- Compra a cuotas (sin sus cuotas a la mano) -->
+      <div v-else-if="detalle.tipo === 'compra'" class="space-y-5">
         <div class="text-center">
           <p class="text-sm font-medium text-ink-secondary">{{ detalle.mov.descripcion }}</p>
           <p class="mt-1 text-[2rem] font-extrabold tracking-tight text-ink-primary">{{ formatCurrency(saldoCompra(detalle.mov)) }}</p>
@@ -637,7 +845,8 @@ function iconoDe(tipo, mov) {
             {{ formatUsd(detalle.mov.montoUsd) }}<template v-if="detalle.mov.trm"> a {{ formatCurrency(detalle.mov.trm) }}</template>
           </p>
           <div class="mt-2 flex flex-wrap justify-center gap-1.5">
-            <span v-if="detalle.mov.estado === 'pendiente'" class="badge-warning">Pendiente</span>
+            <span v-if="detalle.tipo === 'gasto'" :class="etiquetaGasto(detalle.mov).clase">{{ etiquetaGasto(detalle.mov).texto }}</span>
+            <span v-else-if="detalle.mov.estado === 'pendiente'" class="badge-warning">Pendiente</span>
             <span v-if="detalle.mov.esObligatorio" class="badge-accent">Obligatorio</span>
             <span v-if="detalle.mov.origenConfigId" class="badge-neutral">Fijo</span>
             <span v-if="ORIGEN_MOVIMIENTO[detalle.mov.origen]" class="badge-neutral">
