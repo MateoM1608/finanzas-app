@@ -199,6 +199,10 @@ function porFechaDesc(a, b) {
   return String(b.mov.creadoEn ?? '').localeCompare(String(a.mov.creadoEn ?? ''));
 }
 const filas = computed(() => {
+  // A cuotas: solo las compras (personales y del hogar), con su avance.
+  if (tab.value === 'compras') {
+    return [...comprasAgrupadas.value.values()].filter(coincide).map((mov) => ({ tipo: 'grupo', mov })).sort(porFechaDesc);
+  }
   const sueltos = gastosALaFecha.value.filter((g) => !claveCompra(g));
   const g = tab.value === 'ingresos' ? [] : sueltos.filter(coincide).map((mov) => ({ tipo: 'gasto', mov }));
   const c = tab.value === 'ingresos' ? [] : [...comprasAgrupadas.value.values()].filter(coincide).map((mov) => ({ tipo: 'grupo', mov }));
@@ -214,7 +218,7 @@ function etiquetaDia(iso) {
   if (iso === ayer) return 'Ayer';
   return formatDate(iso);
 }
-const POR_PAGINA = 40;
+const POR_PAGINA = 100;
 const limite = ref(POR_PAGINA);
 watch([tab, busqueda, filtroCategoria, filtroCuenta, filtroDesde, filtroHasta], () => {
   limite.value = POR_PAGINA;
@@ -251,10 +255,6 @@ const totales = computed(() => {
 const cuotasPagadas = (c) => c.cuotas.filter((q) => q.estado === 'pagado').length;
 const cuotasPagadasTotal = (c) => (c.cuotasPagadasAntes ?? 0) + cuotasPagadas(c);
 const saldoCompra = (c) => c.cuotas.filter((q) => q.estado !== 'pagado').reduce((a, q) => a + q.monto, 0);
-const comprasVisibles = computed(() => {
-  const q = normalizar(busqueda.value.trim());
-  return q ? compras.value.filter((c) => normalizar(c.descripcion).includes(q)) : compras.value;
-});
 
 // --- Detalle de un movimiento ---
 const detalle = ref(null); // { tipo, mov } | { tipo: 'compra', mov: compra }
@@ -264,11 +264,6 @@ const editandoIngreso = ref(null);
 function abrirDetalle(fila) {
   error.value = '';
   detalle.value = fila;
-}
-// Desde la pestaña A cuotas: la misma vista de la compra con sus cuotas.
-function abrirCompra(compra) {
-  const grupo = comprasAgrupadas.value.get(`p-${compra.id}`);
-  abrirDetalle(grupo ? { tipo: 'grupo', mov: grupo } : { tipo: 'compra', mov: compra });
 }
 // Al recargar, el detalle abierto de una compra se refresca.
 watch(comprasAgrupadas, (mapa) => {
@@ -456,7 +451,6 @@ function iconoDe(tipo, mov) {
           />
         </div>
         <button
-          v-if="tab !== 'compras'"
           type="button"
           class="btn-secondary relative shrink-0"
           :aria-label="cantidadFiltros ? `Filtros (${cantidadFiltros} activos)` : 'Filtros'"
@@ -502,7 +496,7 @@ function iconoDe(tipo, mov) {
         </p>
       </div>
 
-      <p v-if="hayFiltro && tab !== 'compras'" class="flex flex-wrap items-center gap-2 text-[13px] text-ink-secondary">
+      <p v-if="hayFiltro" class="flex flex-wrap items-center gap-2 text-[13px] text-ink-secondary">
         <span>{{ filas.length }} {{ filas.length === 1 ? 'movimiento' : 'movimientos' }}</span>
         <span v-if="filtroDesde || filtroHasta" class="badge-neutral">
           {{ filtroDesde ? formatDate(filtroDesde) : 'Inicio' }} – {{ filtroHasta ? formatDate(filtroHasta) : 'hoy' }}
@@ -517,12 +511,13 @@ function iconoDe(tipo, mov) {
         <div v-for="n in 6" :key="n" class="h-11 rounded-lg bg-surface-sunken animate-pulse" />
       </div>
 
-      <template v-else-if="tab !== 'compras'">
+      <template v-else>
         <div v-if="!filas.length" class="card empty py-12">
-          <AppIcon name="receipt" class="mx-auto mb-2 h-6 w-6" />
+          <AppIcon :name="tab === 'compras' ? 'calendar' : 'receipt'" class="mx-auto mb-2 h-6 w-6" />
           <template v-if="hayFiltro">Nada coincide con la búsqueda o los filtros.</template>
+          <template v-else-if="tab === 'compras'">No tienes compras a cuotas. Regístralas desde Registrar, marcando "Es una compra a cuotas".</template>
           <template v-else>Aún no tienes movimientos.</template>
-          <div v-if="!hayFiltro" class="mt-4">
+          <div v-if="!hayFiltro && tab !== 'compras'" class="mt-4">
             <button type="button" class="btn-secondary btn-sm" @click="abrirRegistro(tab === 'ingresos' ? 'ingreso' : 'gasto')">
               <AppIcon name="plus" class="h-3.5 w-3.5" />
               {{ tab === 'ingresos' ? 'Registrar ingreso' : 'Registrar movimiento' }}
@@ -609,37 +604,6 @@ function iconoDe(tipo, mov) {
         </div>
       </template>
 
-      <!-- Compras a cuotas -->
-      <template v-else>
-        <div v-if="!comprasVisibles.length" class="card empty py-12">
-          <AppIcon name="calendar" class="mx-auto mb-2 h-6 w-6" />
-          No tienes compras a cuotas. Regístralas desde Registrar, marcando "Es una compra a cuotas".
-        </div>
-        <ul v-else class="card divide-y divide-border overflow-hidden">
-          <li v-for="compra in comprasVisibles" :id="`compra-${compra.id}`" :key="compra.id">
-            <button
-              type="button"
-              class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none sm:px-5"
-              @click="abrirCompra(compra)"
-            >
-              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-sunken text-ink-secondary">
-                <AppIcon name="calendar" class="h-[18px] w-[18px]" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-semibold text-ink-primary">{{ compra.descripcion }}</span>
-                <span class="block truncate text-[13px] text-ink-tertiary">
-                  {{ cuotasPagadasTotal(compra) }}/{{ compra.numeroCuotas }} pagadas
-                  <template v-if="compra.metodoPago"> · {{ compra.metodoPago.nombre }}</template>
-                </span>
-              </span>
-              <span class="shrink-0 text-right">
-                <span class="block text-sm font-bold text-ink-primary">{{ formatCurrency(saldoCompra(compra)) }}</span>
-                <span class="block text-xs text-ink-tertiary">por pagar</span>
-              </span>
-            </button>
-          </li>
-        </ul>
-      </template>
     </div>
 
     <!-- Filtros -->
