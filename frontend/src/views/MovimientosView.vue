@@ -199,9 +199,14 @@ function porFechaDesc(a, b) {
   return String(b.mov.creadoEn ?? '').localeCompare(String(a.mov.creadoEn ?? ''));
 }
 const filas = computed(() => {
-  // A cuotas: solo las compras (personales y del hogar), con su avance.
+  // A cuotas: solo las compras de 2 o más cuotas (personales y del hogar),
+  // con su avance. Las de 1 cuota (con tarjeta, para que entren el día de
+  // pago) siguen en Todos y Gastos.
   if (tab.value === 'compras') {
-    return [...comprasAgrupadas.value.values()].filter(coincide).map((mov) => ({ tipo: 'grupo', mov })).sort(porFechaDesc);
+    return [...comprasAgrupadas.value.values()]
+      .filter((mov) => mov.total > 1 && coincide(mov))
+      .map((mov) => ({ tipo: 'grupo', mov }))
+      .sort(porFechaDesc);
   }
   const sueltos = gastosALaFecha.value.filter((g) => !claveCompra(g));
   const g = tab.value === 'ingresos' ? [] : sueltos.filter(coincide).map((mov) => ({ tipo: 'gasto', mov }));
