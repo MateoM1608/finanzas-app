@@ -27,11 +27,12 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
-    // Ya no hay una pantalla de Inicio: se entra a Movimientos (la primera
-    // pestaña). El resto de la app sigue usando el nombre 'inicio'.
+    // Ya no hay una pantalla de Inicio: se entra a Personal. El resto de la
+    // app sigue usando el nombre 'inicio'. Un enlace con #ancla (avisos) va
+    // a Movimientos, como /personal#….
     path: '/',
     name: 'inicio',
-    redirect: (to) => ({ name: 'movimientos', query: to.query, hash: to.hash }),
+    redirect: (to) => (to.hash ? { name: 'movimientos', query: to.query, hash: to.hash } : { name: 'personal', query: to.query }),
   },
   {
     // Toda la caja personal (#gasto-<id> / #ingreso-<id> resalta uno; ?desde=&hasta= filtra).

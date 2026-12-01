@@ -114,6 +114,10 @@ Todos los gráficos manejan estado vacío explícito ("Aún no hay gastos…", "
 
 **Caja vs. consumo:** Movimientos muestra la plata real (incluye "Pago del hogar" al 100 %, "Cuadre" y "Pago de tarjeta", en los del hogar no se edita ni borra nada salvo el método, con "Elegir método" / "Elegir dónde entró"; los ingresos de cuadre llevan "Reintegro del cuadre"). El resumen muestra el Disponible de caja con la "Deuda de tarjetas" debajo, y los gráficos y el Neto en consumo (tu parte del hogar en la categoría "Hogar"). En Métodos de pago cada tarjeta muestra su deuda y "Registrar pago". "Lo pagué" y el formulario de gasto variable preguntan "Con qué lo pagaste" solo si quien pagó es el usuario actual. El modal de confirmar cuadre pregunta dónde recibes o con qué pagas tu parte del neto.
 
+## Conexiones MCP (2026-11-30)
+
+Cuenta → pestaña **Conexiones** (`components/cuenta/ConexionesMcp.vue`, `?tab=conexiones`): crear una conexión (nombre, "permitir que registre", contraseña), ver la llave una sola vez con el comando para Claude Code y la configuración para Claude Desktop (`mcp-remote`), y la lista con último uso y botón Quitar. La dirección del servidor es `<origen>/api/mcp` (pasa por el rewrite de `/api`).
+
 ## Pendiente para próximas fases
 
 - Presupuestos/deudas/metas conjuntas quedan fuera de ese documento, más adelante

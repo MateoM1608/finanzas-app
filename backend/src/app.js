@@ -29,6 +29,7 @@ import { exportarRouter } from './modules/exportar/exportar.routes.js';
 import { avisosRouter, notificacionesRouter } from './modules/avisos/avisos.routes.js';
 import { categoriasHogarRouter, topesHogarRouter } from './modules/categoriasHogar/categoriasHogar.routes.js';
 import { limitesPersonalesRouter } from './modules/limitesPersonales/limitesPersonales.routes.js';
+import { conexionesMcpRouter, mcpRouter } from './modules/mcp/mcp.routes.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 export const app = express();
@@ -85,6 +86,8 @@ app.use('/api/avisos', avisosRouter);
 app.use('/api/notificaciones', notificacionesRouter);
 app.use('/api/categorias-hogar', categoriasHogarRouter);
 app.use('/api/topes-hogar', topesHogarRouter);
+app.use('/api/conexiones-mcp', conexionesMcpRouter);
+app.use('/api/mcp', mcpRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
