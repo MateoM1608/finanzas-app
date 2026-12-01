@@ -7,6 +7,9 @@ import { misAportesEnMetas } from '../metasHogar/metasHogar.service.js';
 import { deudaPrestamosDe } from '../prestamos/prestamos.service.js';
 import { totalAhorrosDe } from '../ahorrosPersonales/ahorrosPersonales.service.js';
 import { calcularDeudaTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
+import { obtenerResumenLimites } from '../limitesPersonales/limitesPersonales.service.js';
+import { armarInforme, cortesDelInforme } from '../../utils/informeGasto.js';
+import { hoyUTC } from '../../utils/fechas.js';
 
 const MESES_VENTANA = 6;
 
@@ -194,4 +197,47 @@ export async function obtenerResumenPersonal(usuarioActual, indiceCiclo = 0) {
     serieMensual,
     porCategoria,
   };
+}
+
+/**
+ * Informe "En qué gastas" del ciclo personal: el consumo (con la parte del
+ * hogar como "Hogar (tu parte)") por categoría y por día, contra el ciclo
+ * anterior hasta la misma altura, con el límite de cada categoría si tiene.
+ */
+export async function obtenerInformeGastoPersonal(usuarioActual, indiceCiclo = 0) {
+  const usuarioId = usuarioActual.id;
+  await asegurarInstanciasFijasPersonales(usuarioId);
+  const frecuencia = usuarioActual.frecuenciaCicloPersonal;
+  const periodo = calcularPeriodoPorIndice(frecuencia, indiceCiclo);
+  const anterior = calcularPeriodoPorIndice(frecuencia, indiceCiclo - 1);
+  const { hasta, hastaAnterior, enCurso } = cortesDelInforme(periodo, anterior, hoyUTC());
+
+  const [actual, previo, { limites }] = await Promise.all([
+    // Lo ya pagado del ciclo cuenta aunque tenga fecha después de hoy (igual
+    // que el Neto); la comparación sí va hasta el mismo día del anterior.
+    gastosDeConsumo(usuarioId, { gte: periodo.inicio, lte: periodo.fin }),
+    gastosDeConsumo(usuarioId, { gte: anterior.inicio, lte: hastaAnterior }),
+    obtenerResumenLimites(usuarioActual, indiceCiclo),
+  ]);
+  const normalizar = (g) => {
+    const nombre = g.origen === 'hogar' ? 'Hogar (tu parte)' : g.categoria || 'Sin categoría';
+    return { clave: nombre, nombre, monto: g.monto, fecha: g.fecha, descripcion: g.descripcion };
+  };
+  const mapaLimites = new Map();
+  let limiteTotal = null;
+  for (const l of limites) {
+    const monto = l.actual?.limiteCalculado;
+    if (monto == null) continue;
+    if (l.tipoObjetivo === 'categoria' && l.categoria) mapaLimites.set(l.categoria, monto);
+    else if (l.tipoObjetivo === 'todo_gasto') limiteTotal = monto;
+  }
+  return armarInforme({
+    periodo,
+    hasta,
+    enCurso,
+    items: actual.map(normalizar),
+    itemsAnterior: previo.map(normalizar),
+    limites: mapaLimites,
+    limiteTotal,
+  });
 }

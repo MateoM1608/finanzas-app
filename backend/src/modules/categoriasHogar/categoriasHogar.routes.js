@@ -6,6 +6,7 @@ export const categoriasHogarRouter = Router();
 categoriasHogarRouter.use(requireAuth);
 categoriasHogarRouter.get('/', c.getCategorias);
 categoriasHogarRouter.get('/gasto', c.getGastoPorCategoria);
+categoriasHogarRouter.get('/informe', c.getInformeGasto);
 categoriasHogarRouter.post('/', c.postCategoria);
 categoriasHogarRouter.post('/basicas', c.postCategoriasBasicas);
 categoriasHogarRouter.patch('/:id', c.patchCategoria);

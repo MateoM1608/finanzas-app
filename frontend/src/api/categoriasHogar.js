@@ -7,11 +7,11 @@ export const crearCategoriasBasicas = () => api.post('/api/categorias-hogar/basi
 export const actualizarCategoriaHogar = (id, payload) =>
   api.patch(`/api/categorias-hogar/${id}`, payload).then((r) => r.data.categoria);
 export const eliminarCategoriaHogar = (id) => api.delete(`/api/categorias-hogar/${id}`);
-export const gastoPorCategoriaHogar = (mes) =>
-  api.get('/api/categorias-hogar/gasto', { params: mes ? { mes } : {} }).then((r) => r.data);
 
 export const listarTopesHogar = () => api.get('/api/topes-hogar').then((r) => r.data.topes);
 export const resumenTopesHogar = () => api.get('/api/topes-hogar/resumen').then((r) => r.data);
 export const crearTopeHogar = (payload) => api.post('/api/topes-hogar', payload).then((r) => r.data.tope);
 export const actualizarTopeHogar = (id, payload) => api.patch(`/api/topes-hogar/${id}`, payload).then((r) => r.data.tope);
 export const eliminarTopeHogar = (id) => api.delete(`/api/topes-hogar/${id}`);
+export const informeGastoHogar = (mes) =>
+  api.get('/api/categorias-hogar/informe', { params: mes ? { mes } : {} }).then((r) => r.data);

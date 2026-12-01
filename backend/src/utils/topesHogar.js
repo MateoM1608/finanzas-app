@@ -178,3 +178,36 @@ export async function revisarTopesHogar(hogarId) {
     console.error('No se pudieron revisar los topes del hogar', error);
   }
 }
+
+/**
+ * Cada gasto pagado del hogar en [desde, hasta] (con fecha ≤ hoy), con su
+ * clave de categoría y descripción: lo mismo que suma `gastoPorCategoria`,
+ * fila por fila, para el informe "En qué gastan".
+ */
+export async function gastosPagadosHogar(hogarId, desde, hasta, hoy = hoyUTC()) {
+  const corte = hasta < hoy ? hasta : hoy;
+  const [cuotas, variables] = await Promise.all([
+    prisma.gastoRecurrenteInstancia.findMany({
+      where: { concepto: { hogarId }, estado: { in: PAGADOS }, fecha: { gte: desde, lte: corte } },
+      select: { fecha: true, monto: true, concepto: { select: { categoriaId: true, nombre: true } } },
+    }),
+    prisma.gastoVariablePareja.findMany({
+      where: { hogarId, abonoPrestamoId: null, estado: { in: PAGADOS }, fecha: { gte: desde, lte: corte } },
+      select: { fecha: true, valorTotal: true, item: true, categoriaId: true, prestamoId: true },
+    }),
+  ]);
+  return [
+    ...cuotas.map((c) => ({
+      clave: claveCategoria(c.concepto.categoriaId, null),
+      monto: c.monto ?? 0,
+      fecha: c.fecha,
+      descripcion: c.concepto.nombre,
+    })),
+    ...variables.map((v) => ({
+      clave: claveCategoria(v.categoriaId, v.prestamoId),
+      monto: v.valorTotal,
+      fecha: v.fecha,
+      descripcion: v.item,
+    })),
+  ].filter((g) => g.monto > 0);
+}

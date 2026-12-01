@@ -1,12 +1,15 @@
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { asegurarCuotasHogar } from '../../utils/cuentasFijas.js';
+import { armarInforme, cortesDelInforme } from '../../utils/informeGasto.js';
 import {
   CLAVE_PRESTAMOS,
   CLAVE_SIN_CATEGORIA,
   claveDeMes,
   finDeMes,
   gastoPorCategoria,
+  gastosPagadosHogar,
   inicioDeMes,
   resumenTopes,
 } from '../../utils/topesHogar.js';
@@ -210,4 +213,52 @@ export async function obtenerGastoPorCategoria(usuarioActual, mesTexto) {
     }))
     .sort((a, b) => b.monto - a.monto);
   return { mes: claveDeMes(mes), total, categorias: filas };
+}
+
+/**
+ * Informe "En qué gastan" del hogar en un mes (por defecto el actual): lo
+ * pagado por categoría y por día, sin importar quién pagó, contra el mes
+ * anterior hasta el mismo día, con el tope de cada categoría (solo en el mes
+ * en curso: los topes son de hoy).
+ */
+export async function obtenerInformeGastoHogar(usuarioActual, mesTexto) {
+  const hogarId = requireHogarId(usuarioActual);
+  const hoy = hoyUTC();
+  let mes = inicioDeMes(hoy);
+  if (mesTexto) {
+    const [a, m] = mesTexto.split('-').map(Number);
+    const pedido = new Date(Date.UTC(a, m - 1, 1));
+    if (Number.isNaN(pedido.getTime()) || pedido > mes) throw new HttpError(400, 'Mes inválido');
+    mes = pedido;
+  }
+  const esteMes = mes.getTime() === inicioDeMes(hoy).getTime();
+  if (esteMes) await asegurarCuotasHogar(hogarId, hoy);
+  const periodo = { inicio: mes, fin: finDeMes(mes) };
+  const inicioAnterior = new Date(Date.UTC(mes.getUTCFullYear(), mes.getUTCMonth() - 1, 1));
+  const anterior = { inicio: inicioAnterior, fin: finDeMes(inicioAnterior) };
+  const { hasta, hastaAnterior, enCurso } = cortesDelInforme(periodo, anterior, hoy);
+
+  const [actual, previo, categorias, topes] = await Promise.all([
+    gastosPagadosHogar(hogarId, periodo.inicio, hasta, hoy),
+    gastosPagadosHogar(hogarId, anterior.inicio, hastaAnterior, hoy),
+    prisma.categoriaHogar.findMany({ where: { hogarId }, select: { id: true, nombre: true } }),
+    esteMes ? prisma.topeHogar.findMany({ where: { hogarId, activo: true }, select: { categoriaId: true, montoMensual: true } }) : [],
+  ]);
+  const nombres = new Map(categorias.map((c) => [c.id, c.nombre]));
+  nombres.set(CLAVE_PRESTAMOS, 'Préstamos');
+  const normalizar = (g) => ({ ...g, nombre: nombres.get(g.clave) ?? 'Sin categoría' });
+  const limites = new Map(topes.filter((t) => t.categoriaId).map((t) => [t.categoriaId, t.montoMensual]));
+  const topeTotal = topes.find((t) => !t.categoriaId);
+  return {
+    mes: claveDeMes(mes),
+    ...armarInforme({
+      periodo,
+      hasta,
+      enCurso,
+      items: actual.map(normalizar),
+      itemsAnterior: previo.map(normalizar),
+      limites,
+      limiteTotal: topeTotal?.montoMensual ?? null,
+    }),
+  };
 }

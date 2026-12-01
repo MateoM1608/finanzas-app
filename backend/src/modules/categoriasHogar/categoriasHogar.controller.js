@@ -48,3 +48,7 @@ export const deleteTope = asyncHandler(async (req, res) => {
   await servicio.eliminarTope(req.usuario, req.params.id);
   res.status(204).send();
 });
+export const getInformeGasto = asyncHandler(async (req, res) => {
+  const mes = typeof req.query.mes === 'string' && /^\d{4}-\d{2}$/.test(req.query.mes) ? req.query.mes : undefined;
+  res.json(await servicio.obtenerInformeGastoHogar(req.usuario, mes));
+});

@@ -2,11 +2,12 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { Bar } from 'vue-chartjs';
 import { obtenerResumenHogar } from '../../api/cuadres.js';
-import { gastoPorCategoriaHogar } from '../../api/categoriasHogar.js';
+import { informeGastoHogar } from '../../api/categoriasHogar.js';
 import { extractErrorMessage } from '../../api/client.js';
 import { formatCurrency, formatDate } from '../../utils/format.js';
 import AlertError from '../AlertError.vue';
 import AppIcon from '../AppIcon.vue';
+import InformeGasto from '../InformeGasto.vue';
 import { useChartTheme } from '../../composables/useChartTheme.js';
 
 /**
@@ -19,15 +20,19 @@ const loading = ref(true);
 const error = ref('');
 const resumen = ref(null);
 
-// Gasto por categoría de un mes (E4).
+// "En qué gastan" de un mes (por defecto el actual).
 const mesCategorias = ref('');
 const porCategoria = ref(null);
+const cargandoInforme = ref(false);
 
 async function cargarCategorias() {
+  cargandoInforme.value = true;
   try {
-    porCategoria.value = await gastoPorCategoriaHogar(mesCategorias.value || undefined);
+    porCategoria.value = await informeGastoHogar(mesCategorias.value || undefined);
   } catch {
     // Informativo.
+  } finally {
+    cargandoInforme.value = false;
   }
 }
 watch(mesCategorias, cargarCategorias);
@@ -92,6 +97,12 @@ const mesesParaCategorias = computed(() => {
   return [...meses].sort().reverse();
 });
 
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const nombreMesAnterior = computed(() => {
+  if (!porCategoria.value) return 'el mes anterior';
+  return MESES_LARGOS[(Number(porCategoria.value.mes.slice(5, 7)) + 10) % 12];
+});
+
 const totalVentana = computed(() => serie.value.reduce((acc, m) => acc + m.totalCuentasFijas + m.totalVariables, 0));
 </script>
 
@@ -135,6 +146,29 @@ const totalVentana = computed(() => serie.value.reduce((acc, m) => acc + m.total
       </div>
 
       <div class="card card-pad">
+        <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 class="section-title">En qué gastan</h3>
+            <p class="section-hint">Lo pagado del hogar en el mes, sin importar quién pagó. Toca una categoría para ver en qué se fue.</p>
+          </div>
+          <select v-model="mesCategorias" class="field !w-auto !py-1.5" aria-label="Mes del informe">
+            <option v-for="(m, i) in mesesParaCategorias" :key="m" :value="i === 0 ? '' : m">
+              {{ i === 0 ? 'Este mes' : etiquetaMes(m) }}
+            </option>
+          </select>
+        </div>
+        <p v-if="!porCategoria" class="empty">Cargando…</p>
+        <InformeGasto
+          v-else
+          :class="{ 'opacity-60': cargandoInforme }"
+          :informe="porCategoria"
+          :anterior="nombreMesAnterior"
+          palabra-limite="tope"
+          vacio="No hay gastos pagados en ese mes."
+        />
+      </div>
+
+      <div class="card card-pad">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 class="section-title">Gasto del hogar por mes</h3>
@@ -155,37 +189,6 @@ const totalVentana = computed(() => serie.value.reduce((acc, m) => acc + m.total
         </div>
       </div>
 
-      <div class="card card-pad">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 class="section-title">Gasto por categoría</h3>
-            <p class="section-hint">Lo pagado en el mes. Las categorías se configuran en Configuración del hogar.</p>
-          </div>
-          <select v-model="mesCategorias" class="field !w-auto !py-1.5" aria-label="Mes del gasto por categoría">
-            <option v-for="(m, i) in mesesParaCategorias" :key="m" :value="i === 0 ? '' : m">
-              {{ i === 0 ? 'Este mes' : etiquetaMes(m) }}
-            </option>
-          </select>
-        </div>
-        <p v-if="!porCategoria" class="empty">Cargando…</p>
-        <p v-else-if="!porCategoria.categorias.length" class="empty">No hay gastos pagados en ese mes.</p>
-        <ul v-else class="mt-4 space-y-3">
-          <li v-for="c in porCategoria.categorias" :key="c.clave">
-            <div class="flex items-baseline justify-between gap-3 text-sm">
-              <span class="truncate" :class="c.clave === 'sin_categoria' ? 'text-ink-tertiary' : 'text-ink-primary'">{{ c.nombre }}</span>
-              <span class="shrink-0 font-medium text-ink-primary">
-                {{ formatCurrency(c.monto) }} <span class="text-xs font-normal text-ink-tertiary">· {{ c.porcentaje }} %</span>
-              </span>
-            </div>
-            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
-              <div class="h-full rounded-full bg-accent" :style="{ width: c.porcentaje + '%' }" />
-            </div>
-          </li>
-          <li class="flex justify-between border-t border-border pt-3 text-sm font-semibold text-ink-primary">
-            <span>Total</span><span>{{ formatCurrency(porCategoria.total) }}</span>
-          </li>
-        </ul>
-      </div>
     </template>
   </section>
 </template>

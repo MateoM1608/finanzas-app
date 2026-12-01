@@ -1,12 +1,13 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { Bar, Doughnut } from 'vue-chartjs';
-import { obtenerResumenPersonal } from '../../api/resumenPersonal.js';
+import { Bar } from 'vue-chartjs';
+import { obtenerResumenPersonal, obtenerInformeGasto } from '../../api/resumenPersonal.js';
 import { extractErrorMessage } from '../../api/client.js';
 import { formatCurrency, formatDate } from '../../utils/format.js';
 import { useChartTheme } from '../../composables/useChartTheme.js';
 import AlertError from '../AlertError.vue';
 import AppIcon from '../AppIcon.vue';
+import InformeGasto from '../InformeGasto.vue';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -23,13 +24,16 @@ const emit = defineEmits(['ciclo']);
 const loading = ref(true);
 const error = ref('');
 const resumen = ref(null);
+const informe = ref(null);
 const esActual = computed(() => props.ciclo === 0);
 
 async function cargar() {
   loading.value = true;
   error.value = '';
   try {
-    resumen.value = await obtenerResumenPersonal(props.ciclo);
+    const [r, i] = await Promise.all([obtenerResumenPersonal(props.ciclo), obtenerInformeGasto(props.ciclo)]);
+    resumen.value = r;
+    informe.value = i;
     emit('ciclo', resumen.value.ciclo);
   } catch (e) {
     error.value = extractErrorMessage(e);
@@ -40,10 +44,16 @@ async function cargar() {
 watch(() => props.ciclo, cargar, { immediate: true });
 defineExpose({ recargar: cargar });
 
-const { paleta, opcionesBarras, opcionesDona } = useChartTheme();
+const { paleta, opcionesBarras } = useChartTheme();
 const opcionesMensual = opcionesBarras();
-const opcionesCategoria = opcionesDona();
-const vistaGrafico = ref('mensual');
+
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+// Con ciclo mensual, el anterior se nombra por su mes ("que noviembre").
+const nombreAnterior = computed(() => {
+  if (resumen.value?.ciclo.frecuencia !== 'mensual' || !informe.value) return 'el ciclo anterior';
+  const mes = Number(informe.value.inicio.slice(5, 7));
+  return MESES_LARGOS[(mes + 10) % 12];
+});
 
 const pendientes = computed(() => {
   const items = resumen.value?.compromisosPendientes ?? [];
@@ -70,22 +80,6 @@ const serieMensualChart = computed(() => ({
   ],
 }));
 
-const porCategoriaChart = computed(() => {
-  const items = resumen.value?.porCategoria ?? [];
-  const p = paleta.value;
-  return {
-    labels: items.map((i) => i.categoria),
-    datasets: [
-      {
-        data: items.map((i) => i.total),
-        backgroundColor: items.map((_, idx) => p.series[idx % p.series.length]),
-        borderColor: p.surface,
-        borderWidth: 3,
-        hoverOffset: 4,
-      },
-    ],
-  };
-});
 </script>
 
 <template>
@@ -187,6 +181,15 @@ const porCategoriaChart = computed(() => {
         </section>
       </div>
 
+      <!-- En qué gastas -->
+      <section v-if="informe" class="card card-pad">
+        <div class="mb-3">
+          <h2 class="section-title">En qué gastas</h2>
+          <p class="section-hint">Lo que gastaste {{ esActual ? 'en este ciclo' : 'en ese ciclo' }}, con tu parte del hogar. Toca una categoría para ver en qué se fue.</p>
+        </div>
+        <InformeGasto :informe="informe" :anterior="nombreAnterior" vacio="No hay gastos en este ciclo." />
+      </section>
+
       <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
         <!-- Compromisos pendientes -->
         <section class="card card-pad xl:col-span-2 flex flex-col">
@@ -228,51 +231,20 @@ const porCategoriaChart = computed(() => {
           </ul>
         </section>
 
-        <!-- Gráficos -->
+        <!-- Gasto por mes -->
         <section class="card card-pad xl:col-span-3">
-          <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
-            <div>
-              <h2 class="section-title">Gastos</h2>
-              <p class="section-hint">
-                Lo que gastaste tú, con tu parte del hogar: {{ vistaGrafico === 'mensual' ? 'últimos meses' : 'en este ciclo' }}.
-              </p>
-            </div>
-            <div v-if="resumen.serieMensual.length" class="tabs" role="tablist" aria-label="Vista del gráfico">
-              <button
-                type="button"
-                role="tab"
-                class="tab"
-                :class="{ 'tab-active': vistaGrafico === 'mensual' }"
-                :aria-selected="vistaGrafico === 'mensual'"
-                @click="vistaGrafico = 'mensual'"
-              >
-                Por mes
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab"
-                :class="{ 'tab-active': vistaGrafico === 'categoria' }"
-                :aria-selected="vistaGrafico === 'categoria'"
-                @click="vistaGrafico = 'categoria'"
-              >
-                Por categoría
-              </button>
-            </div>
+          <div class="mb-3">
+            <h2 class="section-title">Gasto por mes</h2>
+            <p class="section-hint">Lo que gastaste tú, con tu parte del hogar, en los últimos meses.</p>
           </div>
-
-          <div v-if="!resumen.serieMensual.length" class="empty h-60 grid place-items-center">
+          <div v-if="!resumen.serieMensual.length" class="empty h-48 grid place-items-center">
             <div>
               <AppIcon name="chart" class="mx-auto mb-2 h-6 w-6" />
               Aún no hay gastos pagados para graficar.
             </div>
           </div>
-          <div v-else class="h-60">
-            <Bar v-if="vistaGrafico === 'mensual'" :data="serieMensualChart" :options="opcionesMensual" />
-            <template v-else>
-              <Doughnut v-if="resumen.porCategoria.length" :data="porCategoriaChart" :options="opcionesCategoria" />
-              <div v-else class="empty h-full grid place-items-center">No hay gastos en este ciclo.</div>
-            </template>
+          <div v-else class="h-48 sm:h-56">
+            <Bar :data="serieMensualChart" :options="opcionesMensual" />
           </div>
         </section>
       </div>
