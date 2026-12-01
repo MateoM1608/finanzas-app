@@ -7,7 +7,7 @@ import AlertError from '../AlertError.vue';
 import FormField from '../FormField.vue';
 
 /**
- * Conexiones MCP: dejan que un asistente (Claude Code, Claude Desktop…) lea
+ * Conexiones MCP: dejan que un asistente de IA compatible con MCP lea
  * tus finanzas y, si lo permites, registre gastos e ingresos. Cada conexión
  * es un token que se muestra una sola vez; se revoca borrándola. Cambiar la
  * contraseña o cerrar las demás sesiones también las corta.
@@ -106,7 +106,7 @@ async function copiar(texto, que) {
     <section class="card card-pad">
       <h2 class="section-title">Conectar un asistente</h2>
       <p class="section-hint mb-4">
-        Con una conexión, Claude (en Claude Code o Claude Desktop) puede consultar tus movimientos, tu Disponible, el
+        Con una conexión, un asistente de IA compatible con MCP puede consultar tus movimientos, tu Disponible, el
         gasto por categoría, lo que tienes por pagar y el hogar, para responderte con tus datos reales. Si lo permites,
         también puede registrar gastos e ingresos por ti.
       </p>
@@ -126,7 +126,7 @@ async function copiar(texto, que) {
           </div>
         </div>
         <div>
-          <p class="mb-1 text-xs text-ink-secondary">Claude Code: corre esto en una terminal</p>
+          <p class="mb-1 text-xs text-ink-secondary">Asistente en la terminal: corre esto</p>
           <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-surface px-3 py-2 font-mono text-[12px] text-ink-primary">{{ comandoClaudeCode }}</pre>
           <button type="button" class="btn-ghost btn-sm mt-1" @click="copiar(comandoClaudeCode, 'code')">
             {{ copiado === 'code' ? 'Copiado' : 'Copiar comando' }}
@@ -134,8 +134,7 @@ async function copiar(texto, que) {
         </div>
         <div>
           <p class="mb-1 text-xs text-ink-secondary">
-            Claude Desktop: Configuración → Desarrollador → Editar configuración, y agrega esto en
-            <span class="font-mono">claude_desktop_config.json</span> (necesita Node.js instalado)
+            Aplicación de escritorio: agrega esto en su configuración de servidores MCP (necesita Node.js instalado)
           </p>
           <pre class="overflow-x-auto rounded-lg bg-surface px-3 py-2 font-mono text-[12px] text-ink-primary">{{ configDesktop }}</pre>
           <button type="button" class="btn-ghost btn-sm mt-1" @click="copiar(configDesktop, 'desktop')">
@@ -146,7 +145,7 @@ async function copiar(texto, que) {
       </div>
 
       <form class="space-y-3" @submit.prevent="crear">
-        <FormField v-model="nombre" label="Nombre de la conexión" placeholder="Claude en mi computador" maxlength="60" required />
+        <FormField v-model="nombre" label="Nombre de la conexión" placeholder="Asistente en mi computador" maxlength="60" required />
         <label class="flex items-start gap-3 text-sm text-ink-primary">
           <input v-model="puedeRegistrar" type="checkbox" class="mt-1 h-4 w-4 shrink-0" />
           <span>
