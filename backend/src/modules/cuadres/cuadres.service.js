@@ -4,6 +4,9 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { obtenerOrigenesDetalladosPorLote, origenClave } from '../../utils/cuadreItemOrigen.js';
 import { asegurarCuotasHogar } from '../../utils/cuentasFijas.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { requireHogarId, requirePermisoEdicion as requirePermisoHogar } from '../../utils/permisosHogar.js';
+
+const requirePermisoEdicion = (usuarioActual) => requirePermisoHogar(usuarioActual, 'cuadrar las cuentas del hogar');
 
 /**
  * Cuadre de cuentas del hogar. Sin fechas de corte: el hogar lo inicia
@@ -20,19 +23,6 @@ const INCLUDE_CUADRE = {
   creadoPor: { select: { id: true, nombre: true } },
 };
 
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) {
-    throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  }
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para cuadrar las cuentas del hogar');
-  }
-}
-
 async function requireCuadreAbierto(hogarId, cuadreId) {
   const cuadre = await prisma.cuadre.findUnique({ where: { id: cuadreId } });
   if (!cuadre || cuadre.hogarId !== hogarId) {
@@ -42,6 +32,28 @@ async function requireCuadreAbierto(hogarId, cuadreId) {
     throw new HttpError(409, 'Este cuadre ya está cerrado');
   }
   return cuadre;
+}
+
+/**
+ * Candado del hogar para todo lo que escribe en un cuadre (iniciar, refrescar,
+ * marcar, descartar, confirmar): sin él, un miembro que abre el cuadre
+ * mientras el otro lo confirma podía dejar gastos `en_cuadre` en un cuadre ya
+ * cerrado. Se suelta solo al terminar la transacción.
+ */
+function bloquearHogar(tx, hogarId) {
+  return tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${hogarId}))::text`;
+}
+
+/** Dentro de la transacción (ya con el candado): ¿sigue abierto el cuadre? */
+async function sigueAbierto(tx, cuadreId) {
+  const cuadre = await tx.cuadre.findUnique({ where: { id: cuadreId }, select: { estado: true } });
+  return cuadre?.estado === 'abierto';
+}
+
+async function requireSigueAbierto(tx, cuadreId) {
+  if (!(await sigueAbierto(tx, cuadreId))) {
+    throw new HttpError(409, 'Este cuadre ya se cerró o se descartó — actualiza la pantalla');
+  }
 }
 
 async function actualizarEstadoOrigen(tx, tipoOrigen, origenId, estado) {
@@ -74,11 +86,18 @@ async function enriquecer(cuadres) {
   return cuadres.map((cuadre) => ({
     ...cuadre,
     items: ordenarItems(cuadre.items.map((item) => ({ ...item, ...mapa.get(origenClave(item)), monto: item.monto }))),
+    // Un borrador lleva el neto de lo marcado, con el mismo cálculo que se
+    // usa al confirmar (la pantalla no lo recalcula por su lado).
+    ...(cuadre.estado === 'abierto'
+      ? { balancesPreview: balancesConNombres(cuadre.items.filter((i) => i.incluido), mapa) }
+      : {}),
   }));
 }
 
 async function obtenerCuadreEnriquecido(cuadreId) {
   const cuadre = await prisma.cuadre.findUnique({ where: { id: cuadreId }, include: INCLUDE_CUADRE });
+  // Pudo descartarse entre la consulta anterior y esta.
+  if (!cuadre) return null;
   const [enriquecido] = await enriquecer([cuadre]);
   return enriquecido;
 }
@@ -105,6 +124,7 @@ async function buscarPagadosSinCuadrar(hogarId, filtroFecha) {
  * en él (preseleccionado) y sincroniza el monto de los ítems con su origen
  * (un gasto desmarcado se puede editar mientras tanto). Los desmarcados en
  * ESTE borrador se quedan desmarcados — no se vuelven a agregar.
+ * Devuelve false si el cuadre ya no está abierto (lo cerraron o descartaron).
  */
 async function refrescarBorrador(hogarId, cuadreId) {
   const hoy = hoyUTC();
@@ -136,9 +156,11 @@ async function refrescarBorrador(hogarId, cuadreId) {
     return !origen || !['pagado', 'en_cuadre'].includes(origen.estado);
   });
 
-  if (!nuevos.length && !desactualizados.length && !huerfanos.length) return;
+  if (!nuevos.length && !desactualizados.length && !huerfanos.length) return true;
 
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
+    await bloquearHogar(tx, hogarId);
+    if (!(await sigueAbierto(tx, cuadreId))) return false;
     if (nuevos.length) {
       // Dos consultas a la vez pueden intentar agregar lo mismo.
       await tx.cuadreItem.createMany({ data: nuevos, skipDuplicates: true });
@@ -153,6 +175,7 @@ async function refrescarBorrador(hogarId, cuadreId) {
     if (huerfanos.length) {
       await tx.cuadreItem.deleteMany({ where: { id: { in: huerfanos.map((h) => h.id) } } });
     }
+    return true;
   });
 }
 
@@ -171,7 +194,7 @@ export async function obtenerCuadreAbierto(usuarioActual) {
   const abierto = await prisma.cuadre.findFirst({ where: { hogarId, estado: 'abierto' } });
   if (!abierto) return null;
   await asegurarCuotasHogar(hogarId);
-  await refrescarBorrador(hogarId, abierto.id);
+  if (!(await refrescarBorrador(hogarId, abierto.id))) return null;
   return obtenerCuadreEnriquecido(abierto.id);
 }
 
@@ -202,7 +225,7 @@ export async function iniciarCuadre(usuarioActual) {
   // Si los dos inician a la vez, el candado deja pasar uno y el otro
   // encuentra el borrador ya creado (nunca quedan dos abiertos).
   const cuadre = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${hogarId}))::text`;
+    await bloquearHogar(tx, hogarId);
     const abierto = await tx.cuadre.findFirst({ where: { hogarId, estado: 'abierto' } });
     return abierto ?? tx.cuadre.create({ data: { hogarId, creadoPorUsuarioId: usuarioActual.id } });
   });
@@ -226,6 +249,8 @@ export async function marcarItem(usuarioActual, cuadreId, itemId, incluido) {
   }
 
   await prisma.$transaction(async (tx) => {
+    await bloquearHogar(tx, hogarId);
+    await requireSigueAbierto(tx, cuadreId);
     await tx.cuadreItem.update({ where: { id: itemId }, data: { incluido } });
     await actualizarEstadoOrigen(tx, item.tipoOrigen, item.origenId, incluido ? 'en_cuadre' : 'pagado');
   });
@@ -239,8 +264,10 @@ export async function descartarCuadre(usuarioActual, cuadreId) {
   requirePermisoEdicion(usuarioActual);
   await requireCuadreAbierto(hogarId, cuadreId);
 
-  const items = await prisma.cuadreItem.findMany({ where: { cuadreId } });
   await prisma.$transaction(async (tx) => {
+    await bloquearHogar(tx, hogarId);
+    await requireSigueAbierto(tx, cuadreId);
+    const items = await tx.cuadreItem.findMany({ where: { cuadreId } });
     await actualizarEstadoOrigenes(tx, items.filter((i) => i.incluido), 'pagado');
     await tx.cuadreItem.deleteMany({ where: { cuadreId } });
     await tx.cuadre.delete({ where: { id: cuadreId } });
@@ -267,6 +294,19 @@ function calcularBalances(itemsIncluidos, mapa) {
     }
   }
   return balance;
+}
+
+/** `calcularBalances` con el nombre de cada miembro, en la forma `{ usuario: { id, nombre }, balance }`. */
+function balancesConNombres(itemsIncluidos, mapa) {
+  const completos = itemsIncluidos.filter((item) => mapa.get(origenClave(item))?.pagador);
+  const nombres = new Map();
+  for (const item of completos) {
+    const origen = mapa.get(origenClave(item));
+    nombres.set(origen.pagador.id, origen.pagador.nombre);
+    for (const reparto of origen.repartos) nombres.set(reparto.usuarioId, reparto.usuario?.nombre);
+  }
+  const balances = calcularBalances(completos, mapa);
+  return [...nombres.entries()].map(([id, nombre]) => ({ usuario: { id, nombre }, balance: balances.get(id) ?? 0 }));
 }
 
 /**
@@ -315,6 +355,14 @@ export async function confirmarCuadre(usuarioActual, cuadreId, { metodoPagoId } 
   const metodoDe = (usuarioId) => (usuarioId === usuarioActual.id ? (metodoPagoId ?? null) : null);
 
   await prisma.$transaction(async (tx) => {
+    await bloquearHogar(tx, hogarId);
+    await requireSigueAbierto(tx, cuadreId);
+    // Lo marcado no pudo cambiar entre la revisión de arriba y el candado.
+    const marcadosAhora = await tx.cuadreItem.findMany({ where: { cuadreId, incluido: true }, select: { id: true } });
+    const idsRevisados = new Set(items.map((i) => i.id));
+    if (marcadosAhora.length !== idsRevisados.size || marcadosAhora.some((i) => !idsRevisados.has(i.id))) {
+      throw new HttpError(409, 'El cuadre cambió mientras lo revisabas — vuelve a abrirlo antes de confirmar');
+    }
     await actualizarEstadoOrigenes(tx, items, 'cuadrado');
     await tx.cuadreBalanceMiembro.createMany({
       data: [...balances.entries()].map(([usuarioId, balance]) => ({ cuadreId, usuarioId, balance })),

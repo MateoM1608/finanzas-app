@@ -755,8 +755,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
       <div v-if="tabActiva === 'ciclo'" class="space-y-4">
         <form class="panel-sunken p-4 grid grid-cols-1 sm:grid-cols-2 gap-4" @submit.prevent="onGuardarCiclo">
           <div>
-            <label class="label">Frecuencia</label>
-            <select v-model="frecuenciaCicloPersonal" class="field">
+            <label class="label" for="cfg-frecuenciaCicloPersonal">Frecuencia</label>
+            <select id="cfg-frecuenciaCicloPersonal" v-model="frecuenciaCicloPersonal" class="field">
               <option value="semanal">Semanal</option>
               <option value="quincenal">Quincenal</option>
               <option value="mensual">Mensual</option>
@@ -973,8 +973,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
           <FormField v-model="gf.nombre" label="Nombre" placeholder="Netflix, Arriendo…" required />
           <FormField v-model="gf.monto" type="number" label="Monto (COP)" required />
           <div>
-            <label class="label">Frecuencia</label>
-            <select v-model="gf.frecuencia" class="field">
+            <label class="label" for="cfg-gf-frecuencia">Frecuencia</label>
+            <select id="cfg-gf-frecuencia" v-model="gf.frecuencia" class="field">
               <option value="semanal">Semanal</option>
               <option value="quincenal">Quincenal</option>
               <option value="mensual">Mensual</option>
@@ -982,22 +982,22 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
           </div>
           <FormField v-model="gf.fechaInicio" type="date" label="Primera ocurrencia" required />
           <div>
-            <label class="label">Modo de cobro</label>
-            <select v-model="gf.modoCobro" class="field">
+            <label class="label" for="cfg-gf-modoCobro">Modo de cobro</label>
+            <select id="cfg-gf-modoCobro" v-model="gf.modoCobro" class="field">
               <option value="automatico">Automático (ya pagado)</option>
               <option value="manual">Manual (queda pendiente)</option>
             </select>
           </div>
           <div>
-            <label class="label">Método de pago (opcional)</label>
-            <select v-model="gf.metodoPagoIdDefault" class="field">
+            <label class="label" for="cfg-gf-metodoPagoIdDefault">Método de pago (opcional)</label>
+            <select id="cfg-gf-metodoPagoIdDefault" v-model="gf.metodoPagoIdDefault" class="field">
               <option value="">Sin definir</option>
               <option v-for="m in metodos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
             </select>
           </div>
           <div>
-            <label class="label">Categoría (opcional)</label>
-            <select v-model="gf.categoriaId" class="field">
+            <label class="label" for="cfg-gf-categoriaId">Categoría (opcional)</label>
+            <select id="cfg-gf-categoriaId" v-model="gf.categoriaId" class="field">
               <option value="">Sin definir</option>
               <option v-for="c in categoriasParaGasto" :key="c.id" :value="c.id">{{ c.nombre }}</option>
             </select>
@@ -1023,30 +1023,30 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
                 <FormField v-model="editGf.nombre" label="Nombre" required />
                 <FormField v-model="editGf.monto" type="number" label="Monto (COP)" required />
                 <div>
-                  <label class="label">Frecuencia</label>
-                  <select v-model="editGf.frecuencia" class="field">
+                  <label class="label" for="cfg-editGf-frecuencia">Frecuencia</label>
+                  <select id="cfg-editGf-frecuencia" v-model="editGf.frecuencia" class="field">
                     <option value="semanal">Semanal</option>
                     <option value="quincenal">Quincenal</option>
                     <option value="mensual">Mensual</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Modo de cobro</label>
-                  <select v-model="editGf.modoCobro" class="field">
+                  <label class="label" for="cfg-editGf-modoCobro">Modo de cobro</label>
+                  <select id="cfg-editGf-modoCobro" v-model="editGf.modoCobro" class="field">
                     <option value="automatico">Automático (ya pagado)</option>
                     <option value="manual">Manual (queda pendiente)</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Método de pago (opcional)</label>
-                  <select v-model="editGf.metodoPagoIdDefault" class="field">
+                  <label class="label" for="cfg-editGf-metodoPagoIdDefault">Método de pago (opcional)</label>
+                  <select id="cfg-editGf-metodoPagoIdDefault" v-model="editGf.metodoPagoIdDefault" class="field">
                     <option value="">Sin definir</option>
                     <option v-for="m in metodos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Categoría (opcional)</label>
-                  <select v-model="editGf.categoriaId" class="field">
+                  <label class="label" for="cfg-editGf-categoriaId">Categoría (opcional)</label>
+                  <select id="cfg-editGf-categoriaId" v-model="editGf.categoriaId" class="field">
                     <option value="">Sin definir</option>
                     <option v-for="cat in categoriasParaGasto" :key="cat.id" :value="cat.id">{{ cat.nombre }}</option>
                   </select>
@@ -1116,8 +1116,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
           <FormField v-model="inf.nombre" label="Nombre" placeholder="Sueldo, Arriendo que recibo…" required />
           <FormField v-model="inf.monto" type="number" label="Monto (COP)" required />
           <div>
-            <label class="label">Frecuencia</label>
-            <select v-model="inf.frecuencia" class="field">
+            <label class="label" for="cfg-inf-frecuencia">Frecuencia</label>
+            <select id="cfg-inf-frecuencia" v-model="inf.frecuencia" class="field">
               <option value="semanal">Semanal</option>
               <option value="quincenal">Quincenal</option>
               <option value="mensual">Mensual</option>
@@ -1125,15 +1125,15 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
           </div>
           <FormField v-model="inf.fechaInicio" type="date" label="Primera ocurrencia" required />
           <div>
-            <label class="label">Modo</label>
-            <select v-model="inf.modo" class="field">
+            <label class="label" for="cfg-inf-modo">Modo</label>
+            <select id="cfg-inf-modo" v-model="inf.modo" class="field">
               <option value="automatico">Automático (ya recibido)</option>
               <option value="manual">Manual (queda pendiente)</option>
             </select>
           </div>
           <div>
-            <label class="label">Categoría (opcional)</label>
-            <select v-model="inf.categoriaId" class="field">
+            <label class="label" for="cfg-inf-categoriaId">Categoría (opcional)</label>
+            <select id="cfg-inf-categoriaId" v-model="inf.categoriaId" class="field">
               <option value="">Sin definir</option>
               <option v-for="c in categoriasParaIngreso" :key="c.id" :value="c.id">{{ c.nombre }}</option>
             </select>
@@ -1154,23 +1154,23 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
                 <FormField v-model="editInf.nombre" label="Nombre" required />
                 <FormField v-model="editInf.monto" type="number" label="Monto (COP)" required />
                 <div>
-                  <label class="label">Frecuencia</label>
-                  <select v-model="editInf.frecuencia" class="field">
+                  <label class="label" for="cfg-editInf-frecuencia">Frecuencia</label>
+                  <select id="cfg-editInf-frecuencia" v-model="editInf.frecuencia" class="field">
                     <option value="semanal">Semanal</option>
                     <option value="quincenal">Quincenal</option>
                     <option value="mensual">Mensual</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Modo</label>
-                  <select v-model="editInf.modo" class="field">
+                  <label class="label" for="cfg-editInf-modo">Modo</label>
+                  <select id="cfg-editInf-modo" v-model="editInf.modo" class="field">
                     <option value="automatico">Automático (ya recibido)</option>
                     <option value="manual">Manual (queda pendiente)</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Categoría (opcional)</label>
-                  <select v-model="editInf.categoriaId" class="field">
+                  <label class="label" for="cfg-editInf-categoriaId">Categoría (opcional)</label>
+                  <select id="cfg-editInf-categoriaId" v-model="editInf.categoriaId" class="field">
                     <option value="">Sin definir</option>
                     <option v-for="cat in categoriasParaIngreso" :key="cat.id" :value="cat.id">{{ cat.nombre }}</option>
                   </select>
@@ -1235,8 +1235,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
           <FormField v-model="ah.nombre" label="Nombre" placeholder="Viaje a España…" required />
           <FormField v-model="ah.montoMetaTotal" type="number" label="Monto meta (opcional)" />
           <div>
-            <label class="label">Regla</label>
-            <select v-model="ah.reglaTipo" class="field">
+            <label class="label" for="cfg-ah-reglaTipo">Regla</label>
+            <select id="cfg-ah-reglaTipo" v-model="ah.reglaTipo" class="field">
               <option value="porcentaje">Porcentaje</option>
               <option value="monto_fijo">Monto fijo</option>
             </select>
@@ -1248,22 +1248,22 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
             required
           />
           <div>
-            <label class="label">Base de cálculo</label>
-            <select v-model="ah.baseCalculo" class="field">
+            <label class="label" for="cfg-ah-baseCalculo">Base de cálculo</label>
+            <select id="cfg-ah-baseCalculo" v-model="ah.baseCalculo" class="field">
               <option value="ingreso_menos_obligatorios">Ingreso menos obligatorios</option>
               <option value="disponible_total">Disponible total</option>
             </select>
           </div>
           <div>
-            <label class="label">Modo</label>
-            <select v-model="ah.modoTransaccion" class="field">
+            <label class="label" for="cfg-ah-modoTransaccion">Modo</label>
+            <select id="cfg-ah-modoTransaccion" v-model="ah.modoTransaccion" class="field">
               <option value="manual">Manual (yo registro los aportes)</option>
               <option value="automatico">Automático (debita el sugerido cada ciclo)</option>
             </select>
           </div>
           <div>
-            <label class="label">Categoría (opcional)</label>
-            <select v-model="ah.categoriaId" class="field">
+            <label class="label" for="cfg-ah-categoriaId">Categoría (opcional)</label>
+            <select id="cfg-ah-categoriaId" v-model="ah.categoriaId" class="field">
               <option value="">Sin definir</option>
               <option v-for="c in categoriasParaAhorro" :key="c.id" :value="c.id">{{ c.nombre }}</option>
             </select>
@@ -1284,8 +1284,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
                 <FormField v-model="editAh.nombre" label="Nombre" required />
                 <FormField v-model="editAh.montoMetaTotal" type="number" label="Monto meta (opcional)" />
                 <div>
-                  <label class="label">Regla</label>
-                  <select v-model="editAh.reglaTipo" class="field">
+                  <label class="label" for="cfg-editAh-reglaTipo">Regla</label>
+                  <select id="cfg-editAh-reglaTipo" v-model="editAh.reglaTipo" class="field">
                     <option value="porcentaje">Porcentaje</option>
                     <option value="monto_fijo">Monto fijo</option>
                   </select>
@@ -1297,22 +1297,22 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
                   required
                 />
                 <div>
-                  <label class="label">Base de cálculo</label>
-                  <select v-model="editAh.baseCalculo" class="field">
+                  <label class="label" for="cfg-editAh-baseCalculo">Base de cálculo</label>
+                  <select id="cfg-editAh-baseCalculo" v-model="editAh.baseCalculo" class="field">
                     <option value="ingreso_menos_obligatorios">Ingreso menos obligatorios</option>
                     <option value="disponible_total">Disponible total</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Modo</label>
-                  <select v-model="editAh.modoTransaccion" class="field">
+                  <label class="label" for="cfg-editAh-modoTransaccion">Modo</label>
+                  <select id="cfg-editAh-modoTransaccion" v-model="editAh.modoTransaccion" class="field">
                     <option value="manual">Manual (yo registro los aportes)</option>
                     <option value="automatico">Automático (debita el sugerido cada ciclo)</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Categoría (opcional)</label>
-                  <select v-model="editAh.categoriaId" class="field">
+                  <label class="label" for="cfg-editAh-categoriaId">Categoría (opcional)</label>
+                  <select id="cfg-editAh-categoriaId" v-model="editAh.categoriaId" class="field">
                     <option value="">Sin definir</option>
                     <option v-for="cat in categoriasParaAhorro" :key="cat.id" :value="cat.id">{{ cat.nombre }}</option>
                   </select>
@@ -1382,8 +1382,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
         <form class="panel-sunken p-4 grid grid-cols-1 sm:grid-cols-2 gap-4" @submit.prevent="onCrearLimite">
           <FormField v-model="li.nombre" label="Nombre" placeholder="Comida, Gastos hormiga…" required />
           <div>
-            <label class="label">Aplica a</label>
-            <select v-model="li.tipoObjetivo" class="field">
+            <label class="label" for="cfg-li-tipoObjetivo">Aplica a</label>
+            <select id="cfg-li-tipoObjetivo" v-model="li.tipoObjetivo" class="field">
               <option value="categoria">Una categoría</option>
               <option value="obligatorios">Gastos obligatorios</option>
               <option value="no_obligatorios">Gastos no obligatorios</option>
@@ -1391,15 +1391,15 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
             </select>
           </div>
           <div v-if="li.tipoObjetivo === 'categoria'">
-            <label class="label">Categoría</label>
-            <select v-model="li.categoriaId" class="field">
+            <label class="label" for="cfg-li-categoriaId">Categoría</label>
+            <select id="cfg-li-categoriaId" v-model="li.categoriaId" class="field">
               <option value="">Selecciona una categoría</option>
               <option v-for="c in categoriasParaGasto" :key="c.id" :value="c.id">{{ c.nombre }}</option>
             </select>
           </div>
           <div>
-            <label class="label">Regla</label>
-            <select v-model="li.reglaTipo" class="field">
+            <label class="label" for="cfg-li-reglaTipo">Regla</label>
+            <select id="cfg-li-reglaTipo" v-model="li.reglaTipo" class="field">
               <option value="porcentaje">Porcentaje del ingreso del período</option>
               <option value="monto_fijo">Monto fijo</option>
             </select>
@@ -1425,8 +1425,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField v-model="editLi.nombre" label="Nombre" required />
                 <div>
-                  <label class="label">Aplica a</label>
-                  <select v-model="editLi.tipoObjetivo" class="field">
+                  <label class="label" for="cfg-editLi-tipoObjetivo">Aplica a</label>
+                  <select id="cfg-editLi-tipoObjetivo" v-model="editLi.tipoObjetivo" class="field">
                     <option value="categoria">Una categoría</option>
                     <option value="obligatorios">Gastos obligatorios</option>
                     <option value="no_obligatorios">Gastos no obligatorios</option>
@@ -1434,15 +1434,15 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
                   </select>
                 </div>
                 <div v-if="editLi.tipoObjetivo === 'categoria'">
-                  <label class="label">Categoría</label>
-                  <select v-model="editLi.categoriaId" class="field">
+                  <label class="label" for="cfg-editLi-categoriaId">Categoría</label>
+                  <select id="cfg-editLi-categoriaId" v-model="editLi.categoriaId" class="field">
                     <option value="">Selecciona una categoría</option>
                     <option v-for="cat in categoriasParaGasto" :key="cat.id" :value="cat.id">{{ cat.nombre }}</option>
                   </select>
                 </div>
                 <div>
-                  <label class="label">Regla</label>
-                  <select v-model="editLi.reglaTipo" class="field">
+                  <label class="label" for="cfg-editLi-reglaTipo">Regla</label>
+                  <select id="cfg-editLi-reglaTipo" v-model="editLi.reglaTipo" class="field">
                     <option value="porcentaje">Porcentaje del ingreso del período</option>
                     <option value="monto_fijo">Monto fijo</option>
                   </select>

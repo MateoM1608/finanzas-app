@@ -13,6 +13,7 @@ import {
   inicioDeMes,
   resumenTopes,
 } from '../../utils/topesHogar.js';
+import { requireHogarId, requirePermisoEdicion } from '../../utils/permisosHogar.js';
 
 /**
  * Categorías del hogar (compartidas por los miembros) y topes mensuales de
@@ -20,19 +21,6 @@ import {
  * gastos del hogar; verlas, solo ser miembro.
  */
 export const CATEGORIAS_BASICAS = ['Mercado', 'Servicios', 'Arriendo', 'Salidas', 'Transporte', 'Mascotas', 'Salud', 'Otros'];
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) {
-    throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  }
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar los gastos del hogar');
-  }
-}
 
 async function requireCategoria(hogarId, id) {
   const categoria = await prisma.categoriaHogar.findUnique({ where: { id } });

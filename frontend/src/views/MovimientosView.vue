@@ -841,7 +841,7 @@ function iconoDe(tipo, mov) {
                 <label for="det-metodo" class="sr-only">Cuenta</label>
                 <select
                   id="det-metodo"
-                  class="field !w-auto !py-1.5 !text-[13px]"
+                  class="field !w-auto !py-1.5 !text-base sm:!text-[13px]"
                   :value="detalle.mov.metodoPagoId ?? ''"
                   @change="onCambiarMetodo($event.target.value)"
                 >

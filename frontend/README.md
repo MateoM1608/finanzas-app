@@ -121,7 +121,7 @@ Cuenta → pestaña **Conexiones** (`components/cuenta/ConexionesMcp.vue`, `?tab
 ## Pendiente para próximas fases
 
 - Presupuestos/deudas/metas conjuntas quedan fuera de ese documento, más adelante
-- Backlog técnico de UI que sigue abierto (ver CLAUDE.md): índices de BD, el neto en vivo de `CuadresView.vue` (`preview`) reimplementa en el cliente el mismo cálculo que hace `confirmarCuadre` en el backend, y falta la pasada de pulido visual general entre vistas.
+- Backlog técnico de UI que sigue abierto (ver CLAUDE.md): la pasada de pulido visual general entre vistas. Resuelto (2026-12-01): el neto en vivo de `CuadresView.vue` ahora llega del backend (`balancesPreview`), el estado de los gastos del hogar es un solo componente (`components/hogar/EstadoHogarBadge.vue`) y Login/Registro/Onboarding/Recuperar comparten `components/AuthLayout.vue` (panel de marca con el slot `titular` y la prop `lema`).
 
 **Editar compra desde la cuota (2026-11-27):** en Gastos variables del hogar, cada cuota de una compra a cuotas (sin cuadrar) tiene "Editar compra", que abre el mismo formulario que el lápiz de la sección Compras a cuotas. Ese formulario (`CompraCuotasForm.vue`, hogar) muestra el reparto de cada miembro con el actual y al cambiarlo recalcula las cuotas. En Personal, el botón de eliminar una compra automática aparece aunque tenga cuotas vencidas. La papelera de las compras se ve siempre (antes solo al pasar el mouse) y en el hogar no cuenta las cuotas pagadas antes de registrarla. "Número de cuotas" acepta 1 ("1 si la pagas completa con el extracto de la tarjeta"); con 1 cuota el selector de interés no ofrece "El de la tarjeta", queda en "Sin interés" con una nota, y vuelve a la tasa de la tarjeta si se suben las cuotas.
 

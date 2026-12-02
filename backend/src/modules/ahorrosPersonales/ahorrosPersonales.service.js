@@ -4,6 +4,7 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { calcularPeriodoActual, calcularPeriodoAnterior, calcularPeriodoPorIndice, dentroDelRango } from '../../utils/cicloPersonal.js';
 import { evaluarPeriodoSiCorresponde } from '../../utils/evaluacionAhorro.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { bloquear } from '../../utils/candado.js';
 import { validarMovimiento, crearCajaAhorro, netoAhorro } from '../../utils/movimientosAhorro.js';
 
 const PERIODOS_VENTANA = 6;
@@ -74,12 +75,14 @@ export async function registrarAporte(usuarioActual, ahorroId, data) {
   const ahorro = await requireAhorroDelUsuario(usuarioActual.id, ahorroId);
   await validarMovimiento(usuarioActual.id, data);
   const tipo = data.tipo ?? 'aporte';
-  if (tipo === 'retiro') {
-    const transacciones = await prisma.ahorroTransaccion.findMany({ where: { ahorroId } });
-    const ahorrado = netoAhorro(transacciones);
-    if (data.monto > ahorrado) throw new HttpError(400, `No puedes retirar más de lo ahorrado (${ahorrado})`);
-  }
   return prisma.$transaction(async (tx) => {
+    // Con el candado, un doble clic no retira dos veces.
+    await bloquear(tx, `ahorro:${ahorroId}`);
+    if (tipo === 'retiro') {
+      const transacciones = await tx.ahorroTransaccion.findMany({ where: { ahorroId } });
+      const ahorrado = netoAhorro(transacciones);
+      if (data.monto > ahorrado) throw new HttpError(400, `No puedes retirar más de lo ahorrado (${ahorrado})`);
+    }
     const transaccion = await tx.ahorroTransaccion.create({
       data: {
         ahorroId,
@@ -104,7 +107,17 @@ export async function eliminarTransaccion(usuarioActual, ahorroId, transaccionId
   if (transaccion.origen !== 'manual') {
     throw new HttpError(409, 'Este débito lo hizo la app al evaluar el período: no se quita a mano');
   }
-  await prisma.ahorroTransaccion.delete({ where: { id: transaccionId } });
+  await prisma.$transaction(async (tx) => {
+    await bloquear(tx, `ahorro:${ahorroId}`);
+    // Quitar un aporte que ya se retiró dejaría lo ahorrado en negativo.
+    if (transaccion.tipo !== 'retiro') {
+      const resto = await tx.ahorroTransaccion.findMany({ where: { ahorroId, id: { not: transaccionId } } });
+      if (netoAhorro(resto) < 0) {
+        throw new HttpError(409, 'Ese aporte ya se retiró: quita primero el retiro');
+      }
+    }
+    await tx.ahorroTransaccion.delete({ where: { id: transaccionId } });
+  });
 }
 
 /** Para el patrimonio: lo ahorrado en todas las metas personales. */

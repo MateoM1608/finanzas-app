@@ -1,5 +1,5 @@
 import { prisma } from '../config/prisma.js';
-import { calcularFechasPendientes } from './instanciasFijas.js';
+import { fechasDeFijo, claveOcurrencia } from './instanciasFijas.js';
 import { hoyUTC } from './fechas.js';
 import { asegurarCuotasHogar } from './cuentasFijas.js';
 
@@ -21,14 +21,15 @@ export async function asegurarGastosFijos(usuarioId) {
 
   const hoy = hoyUTC();
   for (const config of configs) {
-    const fechas = calcularFechasPendientes(config.fechaInicio, config.frecuencia, hoy);
+    const fechas = fechasDeFijo(config, hoy);
 
     const existentes = await prisma.gastoPersonal.findMany({
       where: { origenConfigId: config.id },
       select: { fecha: true },
     });
-    const fechasExistentes = new Set(existentes.map((g) => g.fecha.getTime()));
-    const nuevas = fechas.filter((f) => !fechasExistentes.has(f.getTime()));
+    // Ya existe si hay una ocurrencia en esa fecha (o, en mensual, en ese mes).
+    const yaExisten = new Set(existentes.map((g) => claveOcurrencia(g.fecha, config.frecuencia)));
+    const nuevas = fechas.filter((f) => !yaExisten.has(claveOcurrencia(f, config.frecuencia)));
     if (!nuevas.length) continue;
 
     await prisma.gastoPersonal.createMany({
@@ -75,14 +76,15 @@ export async function asegurarIngresosFijos(usuarioId) {
 
   const hoy = hoyUTC();
   for (const config of configs) {
-    const fechas = calcularFechasPendientes(config.fechaInicio, config.frecuencia, hoy);
+    const fechas = fechasDeFijo(config, hoy);
 
     const existentes = await prisma.ingresoPersonal.findMany({
       where: { origenConfigId: config.id },
       select: { fecha: true },
     });
-    const fechasExistentes = new Set(existentes.map((i) => i.fecha.getTime()));
-    const nuevas = fechas.filter((f) => !fechasExistentes.has(f.getTime()));
+    // Ya existe si hay una ocurrencia en esa fecha (o, en mensual, en ese mes).
+    const yaExisten = new Set(existentes.map((i) => claveOcurrencia(i.fecha, config.frecuencia)));
+    const nuevas = fechas.filter((f) => !yaExisten.has(claveOcurrencia(f, config.frecuencia)));
     if (!nuevas.length) continue;
 
     await prisma.ingresoPersonal.createMany({

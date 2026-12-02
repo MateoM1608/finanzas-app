@@ -38,15 +38,20 @@ const verMovimientosId = ref(null);
 const montoAporte = reactive({});
 const guardandoAporteId = ref(null);
 
+// Al cambiar de ciclo rápido, solo se pinta la respuesta del último pedido.
+let ultimoPedido = 0;
 async function cargar() {
+  const pedido = ++ultimoPedido;
   loading.value = true;
   error.value = '';
   try {
-    resumen.value = await obtenerResumenAhorros(props.ciclo);
+    const datos = await obtenerResumenAhorros(props.ciclo);
+    if (pedido !== ultimoPedido) return;
+    resumen.value = datos;
   } catch (e) {
-    error.value = extractErrorMessage(e);
+    if (pedido === ultimoPedido) error.value = extractErrorMessage(e);
   } finally {
-    loading.value = false;
+    if (pedido === ultimoPedido) loading.value = false;
   }
 }
 watch(() => props.ciclo, cargar, { immediate: true });
@@ -234,7 +239,8 @@ async function onRegistrarAporte(meta) {
           <button
             v-if="ciclo === 0 && meta.transacciones?.length"
             type="button"
-            class="mt-2 text-xs text-ink-tertiary hover:text-ink-primary hover:underline"
+            class="tap-target mt-2 text-xs text-ink-tertiary hover:text-ink-primary hover:underline"
+            :aria-expanded="verMovimientosId === meta.id"
             @click="verMovimientosId = verMovimientosId === meta.id ? null : meta.id"
           >
             {{ verMovimientosId === meta.id ? 'Ocultar movimientos' : `Movimientos (${meta.transacciones.length})` }}
@@ -246,7 +252,7 @@ async function onRegistrarAporte(meta) {
               </span>
               <span class="flex items-center gap-1.5">
                 <span class="font-semibold" :class="t.tipo === 'retiro' ? 'text-warning' : 'text-ink-primary'">{{ t.tipo === 'retiro' ? '−' : '' }}{{ formatCurrency(t.monto) }}</span>
-                <button v-if="t.origen === 'manual'" type="button" class="btn-icon !p-1" aria-label="Quitar movimiento" @click="onQuitarTransaccion(meta, t)">
+                <button v-if="t.origen === 'manual'" type="button" class="btn-icon tap-target !p-1" aria-label="Quitar movimiento" @click="onQuitarTransaccion(meta, t)">
                   <AppIcon name="x" class="h-3.5 w-3.5" />
                 </button>
               </span>

@@ -112,11 +112,16 @@ const TIPO_DETALLE = {
             <template v-for="m in meses" :key="m.periodo">
               <tr
                 class="cursor-pointer hover:bg-surface-hover"
-                :aria-expanded="mesAbierto === m.periodo"
                 @click="mesAbierto = mesAbierto === m.periodo ? null : m.periodo"
               >
                 <td class="py-2.5 pr-3 font-medium text-ink-primary">
-                  <span class="inline-flex items-center gap-1.5">
+                  <!-- La fila entera abre el detalle con el mouse; el botón lo hace con teclado y lector de pantalla. -->
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 text-left"
+                    :aria-expanded="mesAbierto === m.periodo"
+                    @click.stop="mesAbierto = mesAbierto === m.periodo ? null : m.periodo"
+                  >
                     <AppIcon
                       name="chevronRight"
                       class="h-3.5 w-3.5 text-ink-tertiary transition-transform"
@@ -124,7 +129,7 @@ const TIPO_DETALLE = {
                     />
                     {{ etiqueta(m.periodo, true) }}
                     <span v-if="m.estimado" class="badge-neutral" title="Incluye cuentas de monto variable estimadas con el último pago">Estimado</span>
-                  </span>
+                  </button>
                 </td>
                 <td class="py-2.5 pr-3 text-right whitespace-nowrap text-positive">{{ formatCurrency(m.ingresosEsperados) }}</td>
                 <td class="py-2.5 pr-3 text-right whitespace-nowrap text-ink-primary">{{ formatCurrency(m.comprometido) }}</td>

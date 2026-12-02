@@ -73,6 +73,34 @@ async function validarDolares(usuarioId, data, actual = null) {
   await requireTarjetaParaDolares(usuarioId, metodoPagoId);
 }
 
+/**
+ * Una ocurrencia de un fijo no cambia de fecha: el generador volvería a
+ * crear la fecha original y quedaría duplicada. El valor sí se puede ajustar.
+ */
+function requireMismaFechaSiEsFijo(fila, data) {
+  if (fila.origenConfigId && data.fecha !== undefined && new Date(data.fecha).getTime() !== new Date(fila.fecha).getTime()) {
+    throw new HttpError(409, 'Viene de un fijo: no se le cambia la fecha (volvería a aparecer en la original). Cambia el valor o la configuración del fijo');
+  }
+}
+
+/**
+ * Una cuota de una compra a cuotas no cambia de valor, fecha ni dólares por
+ * aquí (descuadraría la compra): eso se edita en la compra. Un pago de
+ * tarjeta no puede quedar pagado con otra tarjeta de crédito.
+ */
+async function requireEdicionCoherente(usuarioId, gasto, data) {
+  requireMismaFechaSiEsFijo(gasto, data);
+  if (gasto.compraId && ['monto', 'fecha', 'montoUsd', 'trm'].some((campo) => data[campo] !== undefined)) {
+    throw new HttpError(409, 'Es una cuota de una compra a cuotas: cambia el valor o las fechas editando la compra');
+  }
+  if (gasto.origen === 'pago_tarjeta' && data.metodoPagoId) {
+    const metodo = await prisma.metodoPagoPersonal.findFirst({ where: { id: data.metodoPagoId, usuarioId }, select: { tipo: true } });
+    if (metodo?.tipo === 'tarjeta_credito') {
+      throw new HttpError(400, 'Una tarjeta no se paga con otra tarjeta de crédito');
+    }
+  }
+}
+
 export async function listarGastosPersonales(usuarioId) {
   await asegurarGastosFijos(usuarioId);
   await asegurarPagosAutomaticosHogar(usuarioId);
@@ -104,6 +132,7 @@ export async function actualizarGastoPersonal(usuarioId, gastoId, data) {
   if (gasto.origen === 'pago_tarjeta' && (data.montoUsd !== undefined || data.trm !== undefined)) {
     throw new HttpError(409, 'Un pago de tarjeta no cambia sus dólares: bórralo y regístralo de nuevo');
   }
+  await requireEdicionCoherente(usuarioId, gasto, data);
   await validarDolares(usuarioId, data, gasto);
 
   const actualizado = await prisma.gastoPersonal.update({

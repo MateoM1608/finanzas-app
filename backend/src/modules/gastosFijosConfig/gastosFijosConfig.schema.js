@@ -21,4 +21,6 @@ export const actualizarGastoFijoSchema = z.object({
   metodoPagoIdDefault: z.string().uuid().nullable().optional(),
   categoriaId: z.string().uuid().nullable().optional(),
   activo: z.boolean().optional(),
+  // Desde cuándo generar al reactivarlo o cambiarle la frecuencia (por defecto, hoy).
+  generarDesde: fechaApp.optional(),
 });

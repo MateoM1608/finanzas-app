@@ -86,11 +86,11 @@ async function leerTodas() {
 
     <AlertError :message="error" class="mb-4" />
     <div v-if="cargando" class="card card-pad"><p class="empty">Cargando…</p></div>
-    <div v-else-if="!notificaciones.length" class="card card-pad empty flex flex-col items-center gap-2">
+    <div v-else-if="!notificaciones.length && !error" class="card card-pad empty flex flex-col items-center gap-2">
       <AppIcon name="bell" class="h-6 w-6" />
       No tienes notificaciones. Aquí te avisaremos lo que vence y lo que quede sin pagar.
     </div>
-    <ul v-else class="card divide-y divide-border overflow-hidden">
+    <ul v-else-if="notificaciones.length" class="card divide-y divide-border overflow-hidden">
       <li v-for="n in notificaciones" :key="n.id">
         <button type="button" class="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-surface-hover sm:px-6" @click="abrir(n)">
           <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg" :class="COLOR[n.tipo] ?? 'bg-surface-sunken text-ink-secondary'">
@@ -99,7 +99,7 @@ async function leerTodas() {
           <span class="min-w-0 flex-1">
             <span class="flex items-center gap-2">
               <span class="truncate text-sm" :class="n.leida ? 'text-ink-secondary' : 'font-semibold text-ink-primary'">{{ n.titulo }}</span>
-              <span v-if="!n.leida" class="h-2 w-2 shrink-0 rounded-full bg-accent" aria-label="Sin leer" />
+              <template v-if="!n.leida"><span class="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden="true" /><span class="sr-only">Sin leer</span></template>
             </span>
             <span class="block text-[13px] text-ink-tertiary">{{ n.mensaje }}</span>
           </span>

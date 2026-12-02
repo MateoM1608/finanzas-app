@@ -50,12 +50,15 @@ export function calcularInversion(inversion, movimientos, valoraciones, hoy) {
     valorActual = aportes - retiros;
     origenValor = 'aportes';
   }
+  // Sin el tope en 0: sirve para saber si quitar un aporte dejaría la inversión en negativo.
+  const valorCalculado = valorActual;
   valorActual = Math.max(0, valorActual);
   const ganancia = valorActual + retiros - aportes;
   return {
     aportes,
     retiros,
     valorActual,
+    valorCalculado,
     origenValor,
     ultimaValoracion: ultima,
     ganancia,

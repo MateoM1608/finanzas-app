@@ -295,6 +295,10 @@ model GastoFijoConfig {
   // la frecuencia (7/15/1 mes) desde acá, sin depender de "puntos de corte"
   // compartidos como el hogar (ver asegurarInstanciasFijas en gastosPersonales.service.js).
   fechaInicio         DateTime         @map("fecha_inicio")
+  // Desde cuándo se generan ocurrencias (null = desde fechaInicio). Al
+  // reactivarlo o cambiarle la frecuencia queda en esa fecha: no se crean las
+  // del tiempo en que estuvo apagado. fechaInicio sigue siendo el día ancla.
+  generarDesde        DateTime?        @map("generar_desde")
   modoCobro           ModoFijoPersonal @map("modo_cobro")
   esObligatorio       Boolean          @default(false) @map("es_obligatorio")
   metodoPagoIdDefault String?          @map("metodo_pago_id_default")
@@ -312,16 +316,18 @@ model GastoFijoConfig {
 }
 
 model IngresoFijoConfig {
-  id          String           @id @default(uuid())
-  usuarioId   String           @map("usuario_id")
-  nombre      String
-  monto       Int
-  frecuencia  FrecuenciaCorte
-  fechaInicio DateTime         @map("fecha_inicio")
-  modo        ModoFijoPersonal
-  categoriaId String?          @map("categoria_id")
-  activo      Boolean          @default(true)
-  creadoEn    DateTime         @default(now()) @map("creado_en")
+  id           String           @id @default(uuid())
+  usuarioId    String           @map("usuario_id")
+  nombre       String
+  monto        Int
+  frecuencia   FrecuenciaCorte
+  fechaInicio  DateTime         @map("fecha_inicio")
+  // Igual que en GastoFijoConfig.
+  generarDesde DateTime?        @map("generar_desde")
+  modo         ModoFijoPersonal
+  categoriaId  String?          @map("categoria_id")
+  activo       Boolean          @default(true)
+  creadoEn     DateTime         @default(now()) @map("creado_en")
 
   usuario    Usuario            @relation(fields: [usuarioId], references: [id])
   categoria  CategoriaPersonal? @relation(fields: [categoriaId], references: [id])

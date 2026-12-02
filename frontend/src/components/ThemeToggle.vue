@@ -18,7 +18,7 @@ const etiqueta = computed(() => (esOscuro.value ? 'Cambiar a modo claro' : 'Camb
     v-if="variant === 'full'"
     type="button"
     class="group w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-[13px] font-medium text-ink-secondary hover:text-ink-primary hover:bg-surface-hover transition-colors"
-    :aria-label="etiqueta"
+    aria-label="Modo oscuro"
     :aria-pressed="esOscuro"
     @click="alternar"
   >

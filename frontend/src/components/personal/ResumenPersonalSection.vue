@@ -27,18 +27,22 @@ const resumen = ref(null);
 const informe = ref(null);
 const esActual = computed(() => props.ciclo === 0);
 
+// Al cambiar de ciclo rápido, solo se pinta la respuesta del último pedido.
+let ultimoPedido = 0;
 async function cargar() {
+  const pedido = ++ultimoPedido;
   loading.value = true;
   error.value = '';
   try {
     const [r, i] = await Promise.all([obtenerResumenPersonal(props.ciclo), obtenerInformeGasto(props.ciclo)]);
+    if (pedido !== ultimoPedido) return;
     resumen.value = r;
     informe.value = i;
     emit('ciclo', resumen.value.ciclo);
   } catch (e) {
-    error.value = extractErrorMessage(e);
+    if (pedido === ultimoPedido) error.value = extractErrorMessage(e);
   } finally {
-    loading.value = false;
+    if (pedido === ultimoPedido) loading.value = false;
   }
 }
 watch(() => props.ciclo, cargar, { immediate: true });

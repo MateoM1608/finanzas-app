@@ -6,6 +6,7 @@ import { hoyUTC } from '../../utils/fechas.js';
 import { sincronizarPagoCuota, sincronizarPagoGasto } from '../../utils/movimientosHogar.js';
 import { validarMetodoDelPagador, ocultarMetodoAjeno } from '../../utils/metodoPagoPrivado.js';
 import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.service.js';
+import { requireHogarId, requirePermisoEdicion } from '../../utils/permisosHogar.js';
 
 const INCLUDE_GASTO = {
   compra: { select: { id: true, numeroCuotas: true, modoCobro: true } },
@@ -14,19 +15,6 @@ const INCLUDE_GASTO = {
   categoria: { select: { id: true, nombre: true } },
   repartos: { include: { usuario: { select: { id: true, nombre: true } } } },
 };
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) {
-    throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  }
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar los gastos del hogar');
-  }
-}
 
 async function validarMiembroDelHogar(hogarId, usuarioId) {
   const pertenece = await prisma.usuario.count({ where: { id: usuarioId, hogarId } });
@@ -125,8 +113,9 @@ export async function actualizarGastoVariable(usuarioActual, gastoId, data) {
     throw new HttpError(409, 'Es una cuota de una compra a cuotas — elimina la compra y vuelve a crearla para cambiarla');
   }
   // La categoría no mueve plata: se puede cambiar aunque el gasto ya esté en
-  // un cuadre o cuadrado.
-  if (Object.keys(data).every((k) => k === 'categoriaId')) {
+  // un cuadre o cuadrado. (Un PATCH vacío no entra aquí: borraría la categoría.)
+  const campos = Object.keys(data);
+  if (campos.length && campos.every((k) => k === 'categoriaId')) {
     const categoriaId = await validarCategoriaHogar(hogarId, data.categoriaId ?? null, gasto.categoriaId);
     const conCategoria = await prisma.gastoVariablePareja.update({
       where: { id: gastoId },
@@ -228,8 +217,9 @@ export async function pagarCuotaVariable(usuarioActual, gastoId, data) {
     await validarMiembroDelHogar(hogarId, data.pagoUsuarioId);
   }
   const pagada = await prisma.$transaction(async (tx) => {
-    await tx.gastoVariablePareja.update({
-      where: { id: gastoId },
+    // Condicional: con doble clic o junto al pago automático, solo uno la paga.
+    const { count } = await tx.gastoVariablePareja.updateMany({
+      where: { id: gastoId, estado: 'por_pagar' },
       data: {
         estado: 'pagado',
         pagoUsuarioId: data.pagoUsuarioId ?? undefined,
@@ -238,6 +228,7 @@ export async function pagarCuotaVariable(usuarioActual, gastoId, data) {
         registradoPorId: usuarioActual.id,
       },
     });
+    if (!count) throw new HttpError(409, 'Esta cuota ya está marcada como pagada');
     await sincronizarPagoGasto(tx, gastoId);
     return tx.gastoVariablePareja.findUnique({ where: { id: gastoId }, include: INCLUDE_GASTO });
   });

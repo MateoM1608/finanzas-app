@@ -1,6 +1,8 @@
 import { validarReferenciasPropias } from '../../utils/pertenencia.js';
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
+import { datosEdicionFijo } from '../../utils/instanciasFijas.js';
+import { hoyUTC } from '../../utils/fechas.js';
 
 async function requireConfigDelUsuario(usuarioId, id) {
   const config = await prisma.ingresoFijoConfig.findUnique({ where: { id } });
@@ -26,8 +28,10 @@ export async function crearIngresoFijo(usuarioActual, data) {
 
 export async function actualizarIngresoFijo(usuarioActual, id, data) {
   await validarReferenciasPropias(usuarioActual.id, data);
-  await requireConfigDelUsuario(usuarioActual.id, id);
-  return prisma.ingresoFijoConfig.update({ where: { id }, data });
+  const actual = await requireConfigDelUsuario(usuarioActual.id, id);
+  // Al reactivarlo o cambiarle la frecuencia solo se generan ocurrencias
+  // desde hoy (o la fecha que se elija), no las del tiempo en que estuvo apagado.
+  return prisma.ingresoFijoConfig.update({ where: { id }, data: datosEdicionFijo(actual, data, hoyUTC()) });
 }
 
 export async function eliminarIngresoFijo(usuarioActual, id) {

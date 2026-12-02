@@ -5,6 +5,7 @@ import { calcularCuotas, fechasDeCuotas, interesDeCompra } from '../../utils/cuo
 import { obtenerSplitVigenteGastosVariables, calcularReparto } from '../../utils/reparto.js';
 import { sincronizarPagoGasto } from '../../utils/movimientosHogar.js';
 import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.service.js';
+import { requireHogarId, requirePermisoEdicion } from '../../utils/permisosHogar.js';
 
 /**
  * Compras a cuotas del hogar: crean de una vez todas sus cuotas como
@@ -15,19 +16,6 @@ import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.servic
  * marca pagadas. El reparto de todas las cuotas usa el split vigente el día
  * de la compra (lo que se acordó al comprar), o uno personalizado.
  */
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) {
-    throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  }
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar los gastos del hogar');
-  }
-}
 
 const INCLUDE_COMPRA = {
   pagador: { select: { id: true, nombre: true } },
@@ -314,7 +302,11 @@ export async function actualizarCompra(usuarioActual, compraId, data) {
   return ocultarMetodoAjeno(compra, usuarioActual);
 }
 
-/** Elimina la compra con todas sus cuotas, mientras ninguna esté en un cuadre. */
+/**
+ * Elimina la compra con todas sus cuotas, mientras ninguna esté cuadrada ni
+ * (si es manual) marcada como pagada a mano: borrarla quitaría ese pago del
+ * saldo y de la caja de quien pagó. Misma condición que al editarla.
+ */
 export async function eliminarCompra(usuarioActual, compraId) {
   const hogarId = requireHogarId(usuarioActual);
   requirePermisoEdicion(usuarioActual);
@@ -322,11 +314,17 @@ export async function eliminarCompra(usuarioActual, compraId) {
   if (!compra || compra.hogarId !== hogarId) {
     throw new HttpError(404, 'Compra no encontrada');
   }
-  const enCuadre = await prisma.gastoVariablePareja.count({
-    where: { compraId, estado: 'cuadrado' },
+  const bloqueadas = await prisma.gastoVariablePareja.count({
+    where: {
+      compraId,
+      OR: [
+        { estado: 'cuadrado' },
+        ...(compra.modoCobro === 'manual' ? [{ estado: { in: ['pagado', 'en_cuadre'] } }] : []),
+      ],
+    },
   });
-  if (enCuadre) {
-    throw new HttpError(409, 'Esta compra ya tiene cuotas cuadradas — no se puede eliminar');
+  if (bloqueadas) {
+    throw new HttpError(409, 'Esta compra ya tiene cuotas cuadradas o pagadas a mano — no se puede eliminar');
   }
   await prisma.$transaction(async (tx) => {
     await sacarDelCuadreEnCurso(tx, compraId);

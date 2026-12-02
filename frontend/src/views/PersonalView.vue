@@ -85,7 +85,7 @@ function corta(valor) {
             </p>
             <button
               type="button"
-              class="btn-icon !p-1.5"
+              class="btn-icon tap-target !p-1.5"
               :aria-label="oculto ? 'Mostrar saldos' : 'Ocultar saldos'"
               :aria-pressed="oculto"
               @click="oculto = !oculto"

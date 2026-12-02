@@ -11,15 +11,20 @@ const loading = ref(true);
 const error = ref('');
 const resumen = ref(null);
 
+// Al cambiar de ciclo rápido, solo se pinta la respuesta del último pedido.
+let ultimoPedido = 0;
 async function cargar() {
+  const pedido = ++ultimoPedido;
   loading.value = true;
   error.value = '';
   try {
-    resumen.value = await obtenerResumenLimites(props.ciclo);
+    const datos = await obtenerResumenLimites(props.ciclo);
+    if (pedido !== ultimoPedido) return;
+    resumen.value = datos;
   } catch (e) {
-    error.value = extractErrorMessage(e);
+    if (pedido === ultimoPedido) error.value = extractErrorMessage(e);
   } finally {
-    loading.value = false;
+    if (pedido === ultimoPedido) loading.value = false;
   }
 }
 watch(() => props.ciclo, cargar, { immediate: true });

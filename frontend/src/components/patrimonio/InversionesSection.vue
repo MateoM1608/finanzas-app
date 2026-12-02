@@ -312,7 +312,7 @@ defineExpose({ abrirNueva });
                   <span class="font-semibold" :class="item.clase === 'valor' ? 'text-accent' : item.tipo === 'retiro' ? 'text-warning' : 'text-ink-primary'">
                     {{ item.clase === 'mov' && item.tipo === 'retiro' ? '−' : '' }}{{ formatCurrency(item.clase === 'valor' ? item.valor : item.monto) }}
                   </span>
-                  <button v-if="item.clase === 'mov' && item.usuarioId === yo" type="button" class="btn-icon !p-1" aria-label="Quitar movimiento" @click="quitarMovimiento(inv, item)">
+                  <button v-if="item.clase === 'mov' && item.usuarioId === yo" type="button" class="btn-icon tap-target !p-1" aria-label="Quitar movimiento" @click="quitarMovimiento(inv, item)">
                     <AppIcon name="x" class="h-3.5 w-3.5" />
                   </button>
                 </span>

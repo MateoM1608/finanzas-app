@@ -197,7 +197,7 @@ const verMovimientos = ref(null);
         <div v-else class="mt-3 flex flex-wrap items-center gap-1.5">
           <button v-if="meta.activa" type="button" class="btn-secondary btn-sm" @click="abrirMovimiento(meta, 'aporte')">Aportar</button>
           <button v-if="meta.activa && meta.ahorrado > 0" type="button" class="btn-ghost btn-sm" @click="abrirMovimiento(meta, 'retiro')">Retirar</button>
-          <button v-if="meta.movimientos.length" type="button" class="btn-ghost btn-sm" @click="verMovimientos = verMovimientos === meta.id ? null : meta.id">
+          <button v-if="meta.movimientos.length" type="button" class="btn-ghost btn-sm" :aria-expanded="verMovimientos === meta.id" @click="verMovimientos = verMovimientos === meta.id ? null : meta.id">
             {{ verMovimientos === meta.id ? 'Ocultar movimientos' : 'Movimientos' }}
           </button>
           <template v-if="puedeEditar">
@@ -212,7 +212,7 @@ const verMovimientos = ref(null);
             <span class="text-ink-secondary">{{ formatDate(m.fecha) }} · {{ nombreMiembro(m.usuarioId) }} · {{ m.tipo === 'aporte' ? 'aporte' : 'retiro' }}<template v-if="m.enCaja === false"> · no tocó el Disponible</template></span>
             <span class="flex items-center gap-1.5">
               <span class="font-semibold" :class="m.tipo === 'aporte' ? 'text-ink-primary' : 'text-warning'">{{ m.tipo === 'aporte' ? '' : '−' }}{{ formatCurrency(m.monto) }}</span>
-              <button v-if="m.usuarioId === yo" type="button" class="btn-icon !p-1" aria-label="Quitar movimiento" @click="quitarMovimiento(meta, m)">
+              <button v-if="m.usuarioId === yo" type="button" class="btn-icon tap-target !p-1" aria-label="Quitar movimiento" @click="quitarMovimiento(meta, m)">
                 <AppIcon name="x" class="h-3.5 w-3.5" />
               </button>
             </span>

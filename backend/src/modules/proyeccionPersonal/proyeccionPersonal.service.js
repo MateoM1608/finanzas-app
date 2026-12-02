@@ -1,6 +1,6 @@
 import { ORIGENES_NO_INGRESO } from '../../utils/consumo.js';
 import { prisma } from '../../config/prisma.js';
-import { calcularFechasPendientes } from '../../utils/instanciasFijas.js';
+import { fechasDeFijo, claveOcurrencia } from '../../utils/instanciasFijas.js';
 import { fechasDeCuenta, periodoDeCuota } from '../../utils/cuentasFijas.js';
 import { obtenerSplitVigente } from '../../utils/reparto.js';
 import { hoyUTC } from '../../utils/fechas.js';
@@ -110,10 +110,14 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
     }),
   ]);
 
-  const realGasto = new Map(gastosDeFijos.map((g) => [`${g.origenConfigId}|${g.fecha.getTime()}`, g.monto]));
+  // Una ocurrencia ya generada se reconoce por su fecha (o, en mensual, por su
+  // mes: las anteriores al día ancla pueden tener otra fecha).
+  const frecuenciaDe = new Map([...configsGasto, ...configsIngreso].map((c) => [c.id, c.frecuencia]));
+  const llaveReal = (configId, fecha) => `${configId}|${claveOcurrencia(fecha, frecuenciaDe.get(configId))}`;
+  const realGasto = new Map(gastosDeFijos.map((g) => [llaveReal(g.origenConfigId, g.fecha), g.monto]));
   for (const config of configsGasto) {
-    for (const fecha of calcularFechasPendientes(config.fechaInicio, config.frecuencia, fin).filter(enVentana)) {
-      const monto = realGasto.get(`${config.id}|${fecha.getTime()}`) ?? config.monto;
+    for (const fecha of fechasDeFijo(config, fin).filter(enVentana)) {
+      const monto = realGasto.get(llaveReal(config.id, fecha)) ?? config.monto;
       sumar(fecha, 'fijosPersonales', monto, config.nombre);
     }
   }
@@ -124,11 +128,11 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
 
   // --- Ingresos esperados: fijos proyectados + los ya registrados sueltos ---
   const realIngreso = new Map(
-    ingresosEnVentana.filter((i) => i.origenConfigId).map((i) => [`${i.origenConfigId}|${i.fecha.getTime()}`, i.monto]),
+    ingresosEnVentana.filter((i) => i.origenConfigId).map((i) => [llaveReal(i.origenConfigId, i.fecha), i.monto]),
   );
   for (const config of configsIngreso) {
-    for (const fecha of calcularFechasPendientes(config.fechaInicio, config.frecuencia, fin).filter(enVentana)) {
-      sumar(fecha, 'ingresosEsperados', realIngreso.get(`${config.id}|${fecha.getTime()}`) ?? config.monto, config.nombre, {
+    for (const fecha of fechasDeFijo(config, fin).filter(enVentana)) {
+      sumar(fecha, 'ingresosEsperados', realIngreso.get(llaveReal(config.id, fecha)) ?? config.monto, config.nombre, {
         tipo: 'ingreso',
       });
     }

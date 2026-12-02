@@ -119,7 +119,7 @@ async function onLogout() {
         <span class="text-base font-extrabold tracking-tight">Finanzas</span>
         <router-link :to="{ name: 'notificaciones' }" class="btn-icon relative ml-auto !p-1.5" :aria-label="textoCampana" :title="textoCampana">
           <AppIcon name="bell" class="h-[18px] w-[18px]" />
-          <span v-if="noLeidas" class="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-negative px-1 text-[10px] font-semibold text-white">{{ noLeidas > 9 ? '9+' : noLeidas }}</span>
+          <span v-if="noLeidas" class="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-negative px-1 text-[10px] font-semibold text-accent-on">{{ noLeidas > 9 ? '9+' : noLeidas }}</span>
         </router-link>
       </div>
 
@@ -181,7 +181,7 @@ async function onLogout() {
       <div class="flex items-center gap-1">
         <router-link :to="{ name: 'notificaciones' }" class="btn-icon relative" :aria-label="textoCampana" :title="textoCampana">
           <AppIcon name="bell" class="h-5 w-5" />
-          <span v-if="noLeidas" class="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-negative px-1 text-[10px] font-semibold text-white">{{ noLeidas > 9 ? '9+' : noLeidas }}</span>
+          <span v-if="noLeidas" class="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-negative px-1 text-[10px] font-semibold text-accent-on">{{ noLeidas > 9 ? '9+' : noLeidas }}</span>
         </router-link>
         <ThemeToggle />
         <button type="button" class="btn-icon" aria-label="Cerrar sesión" title="Cerrar sesión" @click="onLogout">
@@ -207,7 +207,7 @@ async function onLogout() {
     <!-- Navegación inferior (móvil y tablet) -->
     <div
       v-if="menuRegistrar"
-      class="lg:hidden fixed inset-0 z-20 bg-ink-primary/20"
+      class="lg:hidden fixed inset-0 z-20 bg-overlay/20"
       aria-hidden="true"
       @click="menuRegistrar = false"
     />
@@ -277,6 +277,7 @@ async function onLogout() {
           type="button"
           class="flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors"
           :class="enMas || menuMas ? 'text-accent' : 'text-ink-tertiary hover:text-ink-primary'"
+          aria-haspopup="dialog"
           :aria-expanded="menuMas"
           @click="menuMas = true"
         >
@@ -295,6 +296,7 @@ async function onLogout() {
           :to="{ name: item.name }"
           class="flex items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-surface-hover"
           :class="{ 'bg-surface-hover': route.name === item.name }"
+          :aria-current="route.name === item.name ? 'page' : undefined"
         >
           <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-sunken text-accent">
             <AppIcon :name="item.icon" class="h-5 w-5" />

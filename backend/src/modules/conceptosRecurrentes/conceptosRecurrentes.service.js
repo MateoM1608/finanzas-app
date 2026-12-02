@@ -2,6 +2,9 @@ import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.service.js';
+import { requireHogarId, requirePermisoEdicion as requirePermisoHogar } from '../../utils/permisosHogar.js';
+
+const requirePermisoEdicion = (usuarioActual) => requirePermisoHogar(usuarioActual, 'editar las cuentas del hogar');
 
 /**
  * Cuentas fijas del hogar (modelo ConceptoRecurrentePareja): arriendo,
@@ -9,19 +12,6 @@ import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.servic
  * y un responsable. Sus cuotas viven en GastoRecurrenteInstancia y se
  * generan perezosamente (utils/cuentasFijas.js) — ver módulo cuentasHogar.
  */
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) {
-    throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  }
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar las cuentas del hogar');
-  }
-}
 
 async function validarResponsableDelHogar(hogarId, responsableUsuarioId) {
   if (!responsableUsuarioId) return;
@@ -172,10 +162,13 @@ export async function actualizarConcepto(usuarioActual, conceptoId, data) {
     metodoActualId: cambiaResponsable ? null : concepto.metodoPagoAutomaticoId,
   });
   // Activarlo en una cuenta que ya existe paga sola desde hoy: lo que ya
-  // venció sin pagar sigue pendiente, porque no se sabe si se pagó.
+  // venció sin pagar sigue pendiente, porque no se sabe si se pagó. Lo mismo
+  // al reactivar una cuenta desactivada: las cuotas del tiempo en que estuvo
+  // apagada no se dan por pagadas solas.
+  const seReactiva = data.activo === true && !concepto.activo;
   let pagoAutomaticoDesde = null;
   if (automatico.pagoAutomatico) {
-    pagoAutomaticoDesde = concepto.pagoAutomatico ? concepto.pagoAutomaticoDesde : hoyUTC();
+    pagoAutomaticoDesde = concepto.pagoAutomatico && !seReactiva ? concepto.pagoAutomaticoDesde : hoyUTC();
   }
 
   const resultado = await prisma.$transaction(async (tx) => {

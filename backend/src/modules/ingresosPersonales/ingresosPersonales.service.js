@@ -35,6 +35,16 @@ function requireNoEsRetiro(ingreso) {
   }
 }
 
+/**
+ * Una ocurrencia de un fijo no cambia de fecha: el generador volvería a
+ * crear la fecha original y quedaría duplicada. El valor sí se puede ajustar.
+ */
+function requireMismaFechaSiEsFijo(fila, data) {
+  if (fila.origenConfigId && data.fecha !== undefined && new Date(data.fecha).getTime() !== new Date(fila.fecha).getTime()) {
+    throw new HttpError(409, 'Viene de un fijo: no se le cambia la fecha (volvería a aparecer en la original). Cambia el valor o la configuración del fijo');
+  }
+}
+
 export async function actualizarIngresoPersonal(usuarioId, ingresoId, data) {
   await validarReferenciasPropias(usuarioId, data);
   const ingreso = await prisma.ingresoPersonal.findUnique({ where: { id: ingresoId } });
@@ -45,6 +55,7 @@ export async function actualizarIngresoPersonal(usuarioId, ingresoId, data) {
     throw new HttpError(409, 'Este ingreso es el reintegro de un cuadre del hogar y no se puede cambiar');
   }
   requireNoEsRetiro(ingreso);
+  requireMismaFechaSiEsFijo(ingreso, data);
 
   return prisma.ingresoPersonal.update({
     where: { id: ingresoId },

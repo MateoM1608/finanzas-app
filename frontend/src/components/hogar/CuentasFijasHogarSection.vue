@@ -8,6 +8,7 @@ import { useAuthStore } from '../../stores/auth.js';
 import { formatCurrency, formatDate, hoyISO } from '../../utils/format.js';
 import AlertError from '../AlertError.vue';
 import AppIcon from '../AppIcon.vue';
+import EstadoHogarBadge from './EstadoHogarBadge.vue';
 import AppModal from '../AppModal.vue';
 import { confirmar } from '../../composables/useConfirm.js';
 import FormField from '../FormField.vue';
@@ -194,7 +195,7 @@ const textoVacio = {
             <p class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-ink-primary">
               <span class="truncate">{{ cuota.concepto.nombre }}</span>
               <span v-if="cuota.atrasada" class="badge-negative">Atrasada</span>
-              <span v-if="cuota.estado === 'en_cuadre'" class="badge-accent">En cuadre</span>
+              <EstadoHogarBadge :estado="cuota.estado" :estados="['en_cuadre']" />
               <span v-if="cuota.seVaAPagarSola" class="badge-neutral">Se paga sola</span>
               <span v-if="cuota.pagoAutomatico" class="badge-positive">Pago automático</span>
             </p>

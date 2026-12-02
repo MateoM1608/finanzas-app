@@ -7,6 +7,7 @@ import { obtenerSplitVigente, calcularReparto } from '../../utils/reparto.js';
 import { sincronizarPagoGasto } from '../../utils/movimientosHogar.js';
 import { evaluarPeriodoSiCorresponde } from '../../utils/evaluacionAhorro.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { requireHogarId, requirePermisoEdicion } from '../../utils/permisosHogar.js';
 
 /**
  * Préstamos (entrega D1), personales o del hogar. Las cuotas son filas
@@ -22,17 +23,6 @@ import { hoyUTC } from '../../utils/fechas.js';
  * hogar: gasto repartido con abonoPrestamoId), que no es consumo, y las
  * cuotas sin pagar se recalculan (bajar el plazo o bajar la cuota).
  */
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar los gastos del hogar');
-  }
-}
 
 async function requireMetodoPropio(usuarioId, metodoPagoId) {
   if (!metodoPagoId) return null;
@@ -652,8 +642,9 @@ export async function pagarCuota(usuarioActual, id, numero, data) {
     const base = cuota.monto - (cuota.mora ?? 0);
     const monto = data.monto ?? base;
     if (monto < base) throw new HttpError(400, `El valor no puede ser menor que la cuota (${base})`);
-    await prisma.gastoPersonal.update({
-      where: { id: cuota.id },
+    // Condicional: con doble clic solo el primero la paga.
+    const { count } = await prisma.gastoPersonal.updateMany({
+      where: { id: cuota.id, usuarioId: prestamo.usuarioId, estado: { not: 'pagado' } },
       data: {
         estado: 'pagado',
         fecha: fechaPago,
@@ -662,6 +653,7 @@ export async function pagarCuota(usuarioActual, id, numero, data) {
         metodoPagoId: data.metodoPagoId === undefined ? cuota.metodoPagoId : data.metodoPagoId,
       },
     });
+    if (!count) throw new HttpError(409, 'Esta cuota ya está pagada');
     await evaluarPeriodoSiCorresponde(prestamo.usuarioId, cuota.fechaVencimiento ?? cuota.fecha);
     await evaluarPeriodoSiCorresponde(prestamo.usuarioId, fechaPago);
     return obtenerPrestamo(usuarioActual, id);
@@ -687,8 +679,8 @@ export async function pagarCuota(usuarioActual, id, numero, data) {
           data: calcularReparto(monto, porcentajes).map((r) => ({ gastoId: cuota.id, ...r })),
         });
       }
-      await tx.gastoVariablePareja.update({
-        where: { id: cuota.id },
+      const { count } = await tx.gastoVariablePareja.updateMany({
+        where: { id: cuota.id, estado: 'por_pagar' },
         data: {
           estado: 'pagado',
           fechaPago,
@@ -702,6 +694,8 @@ export async function pagarCuota(usuarioActual, id, numero, data) {
               : null,
         },
       });
+      // Con doble clic, el segundo deshace todo lo de esta transacción.
+      if (!count) throw new HttpError(409, 'Esta cuota ya está pagada');
       await sincronizarPagoGasto(tx, cuota.id);
     },
     { timeout: 120000, maxWait: 20000 },

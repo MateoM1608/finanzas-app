@@ -91,7 +91,7 @@ async function guardar() {
       <AlertError :message="error" class="sm:col-span-2" />
       <FormField v-model="form.descripcion" label="Descripción" class="sm:col-span-2" />
       <FormField v-model="form.monto" type="number" :label="form.enDolares ? 'Valor en pesos (COP)' : 'Valor (COP)'" required />
-      <FormField v-model="form.fecha" type="date" label="Fecha" required />
+      <FormField v-model="form.fecha" type="date" label="Fecha" required :disabled="Boolean(m.origenConfigId)" />
       <div>
         <label class="label" for="editar-mov-categoria">Categoría</label>
         <select id="editar-mov-categoria" v-model="form.categoriaId" class="field">
@@ -118,7 +118,7 @@ async function guardar() {
         Es un gasto obligatorio
       </label>
       <p v-if="m.origenConfigId" class="sm:col-span-2 text-xs text-ink-tertiary">
-        Viene de un gasto o ingreso fijo: el cambio aplica solo a esta vez.
+        Viene de un gasto o ingreso fijo: el cambio aplica solo a esta vez y la fecha no se cambia.
       </p>
       <div class="flex justify-end gap-2 sm:col-span-2">
         <button type="button" class="btn-ghost" @click="emit('cerrar')">Cancelar</button>

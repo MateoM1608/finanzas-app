@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { asyncHandler } from '../../middleware/asyncHandler.js';
 import { crearPrestamoSchema, actualizarPrestamoSchema, pagarCuotaSchema, abonoSchema } from './prestamos.schema.js';
 import {
@@ -12,7 +13,8 @@ import {
   eliminarAbono,
 } from './prestamos.service.js';
 
-const numero = (req) => Number.parseInt(req.params.numero, 10);
+// Un número de cuota inválido responde 400 (antes llegaba NaN a Prisma y salía un 500).
+const numero = (req) => z.coerce.number().int().positive().parse(req.params.numero);
 
 export const getPrestamos = asyncHandler(async (req, res) => {
   res.json(await listarPrestamos(req.usuario));

@@ -24,15 +24,23 @@ const resumen = ref(null);
 const mesCategorias = ref('');
 const porCategoria = ref(null);
 const cargandoInforme = ref(false);
+const falloInforme = ref(false);
+let pedidoInforme = 0;
 
 async function cargarCategorias() {
+  // Al cambiar de mes rápido, solo cuenta la respuesta del último pedido.
+  const pedido = ++pedidoInforme;
   cargandoInforme.value = true;
   try {
-    porCategoria.value = await informeGastoHogar(mesCategorias.value || undefined);
+    const informe = await informeGastoHogar(mesCategorias.value || undefined);
+    if (pedido !== pedidoInforme) return;
+    porCategoria.value = informe;
+    falloInforme.value = false;
   } catch {
-    // Informativo.
+    // Informativo: no bloquea el resto del informe.
+    if (pedido === pedidoInforme) falloInforme.value = true;
   } finally {
-    cargandoInforme.value = false;
+    if (pedido === pedidoInforme) cargandoInforme.value = false;
   }
 }
 watch(mesCategorias, cargarCategorias);
@@ -157,7 +165,8 @@ const totalVentana = computed(() => serie.value.reduce((acc, m) => acc + m.total
             </option>
           </select>
         </div>
-        <p v-if="!porCategoria" class="empty">Cargando…</p>
+        <p v-if="!porCategoria && falloInforme" class="empty">No se pudo cargar el informe.</p>
+        <p v-else-if="!porCategoria" class="empty">Cargando…</p>
         <InformeGasto
           v-else
           :class="{ 'opacity-60': cargandoInforme }"

@@ -6,6 +6,7 @@ import { obtenerSplitVigente, calcularReparto } from '../../utils/reparto.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { sincronizarPagoCuota, sincronizarPagoGasto } from '../../utils/movimientosHogar.js';
 import { validarMetodoDelPagador, ocultarMetodoAjeno } from '../../utils/metodoPagoPrivado.js';
+import { requireHogarId, requirePermisoEdicion } from '../../utils/permisosHogar.js';
 
 /**
  * Cuotas de las cuentas fijas del hogar (GastoRecurrenteInstancia). Una
@@ -30,19 +31,6 @@ const INCLUDE_CUOTA = {
   metodoPago: { select: { id: true, nombre: true } },
   repartos: { include: { usuario: { select: { id: true, nombre: true } } } },
 };
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) {
-    throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  }
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar los gastos del hogar');
-  }
-}
 
 async function requireCuotaDelHogar(hogarId, cuotaId) {
   const cuota = await prisma.gastoRecurrenteInstancia.findUnique({
@@ -125,12 +113,9 @@ export async function pagarCuota(usuarioActual, cuotaId, data) {
   }
 
   const pagada = await prisma.$transaction(async (tx) => {
-    await tx.gastoRecurrenteInstanciaReparto.deleteMany({ where: { instanciaId: cuotaId } });
-    await tx.gastoRecurrenteInstanciaReparto.createMany({
-      data: calcularReparto(monto, split).map((r) => ({ instanciaId: cuotaId, ...r })),
-    });
-    await tx.gastoRecurrenteInstancia.update({
-      where: { id: cuotaId },
+    // Condicional: con doble clic o junto al pago automático, solo uno la paga.
+    const { count } = await tx.gastoRecurrenteInstancia.updateMany({
+      where: { id: cuotaId, estado: 'por_pagar' },
       data: {
         monto,
         pagoUsuarioId,
@@ -140,6 +125,11 @@ export async function pagarCuota(usuarioActual, cuotaId, data) {
         pagoRegistradoPorId: usuarioActual.id,
         pagoAutomatico: false,
       },
+    });
+    if (!count) throw new HttpError(409, 'Esta cuota ya está marcada como pagada');
+    await tx.gastoRecurrenteInstanciaReparto.deleteMany({ where: { instanciaId: cuotaId } });
+    await tx.gastoRecurrenteInstanciaReparto.createMany({
+      data: calcularReparto(monto, split).map((r) => ({ instanciaId: cuotaId, ...r })),
     });
     // El 100 % sale de la plata de quien pagó: queda en sus movimientos.
     await sincronizarPagoCuota(tx, cuotaId);

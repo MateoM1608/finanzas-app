@@ -1,7 +1,7 @@
 import { crearCajaAhorro } from './movimientosAhorro.js';
 import { prisma } from '../config/prisma.js';
 import { calcularPeriodoActual } from './cicloPersonal.js';
-import { calcularFechasPendientes } from './instanciasFijas.js';
+import { fechasDeFijo, claveOcurrencia } from './instanciasFijas.js';
 import { asegurarInstanciasFijasPersonales } from './instanciasFijasPersonales.js';
 import { hoyUTC } from './fechas.js';
 import { gastosDeConsumo, ingresosReales, ORIGENES_NO_CONSUMO } from './consumo.js';
@@ -22,9 +22,18 @@ async function hayObligatoriosFijosPorVenir(usuarioId, periodo, hoy) {
   const configs = await prisma.gastoFijoConfig.findMany({
     where: { usuarioId, activo: true, esObligatorio: true },
   });
+  if (!configs.length) return false;
+  // Una ocurrencia ya generada en ese mes con otra fecha (antes del día
+  // ancla) no está "por venir".
+  const generadas = await prisma.gastoPersonal.findMany({
+    where: { usuarioId, origenConfigId: { in: configs.map((c) => c.id) }, fecha: { gte: periodo.inicio } },
+    select: { origenConfigId: true, fecha: true },
+  });
+  const frecuenciaDe = new Map(configs.map((c) => [c.id, c.frecuencia]));
+  const yaGeneradas = new Set(generadas.map((g) => `${g.origenConfigId}|${claveOcurrencia(g.fecha, frecuenciaDe.get(g.origenConfigId))}`));
   return configs.some((config) =>
-    calcularFechasPendientes(config.fechaInicio, config.frecuencia, periodo.fin).some(
-      (f) => f > hoy && f >= periodo.inicio,
+    fechasDeFijo(config, periodo.fin).some(
+      (f) => f > hoy && f >= periodo.inicio && !yaGeneradas.has(`${config.id}|${claveOcurrencia(f, config.frecuencia)}`),
     ),
   );
 }

@@ -31,8 +31,12 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout() {
-    await api.post('/api/auth/logout');
-    usuario.value = null;
+    // Aunque falle la llamada (sin conexión), la sesión se cierra en esta pantalla.
+    try {
+      await api.post('/api/auth/logout');
+    } finally {
+      usuario.value = null;
+    }
   }
 
   function setUsuario(nuevoUsuario) {

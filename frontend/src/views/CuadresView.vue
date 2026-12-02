@@ -140,25 +140,9 @@ const grupos = computed(() => {
 const incluidos = computed(() => (borrador.value?.items ?? []).filter((i) => i.incluido));
 const totalIncluido = computed(() => incluidos.value.reduce((acc, i) => acc + i.monto, 0));
 
-/**
- * Vista previa del neto con lo marcado. Mismo cálculo que hace el backend al
- * confirmar (quien pagó suma el monto, cada uno resta su parte); el
- * definitivo es el que devuelve el backend.
- */
-const preview = computed(() => {
-  const nombres = new Map();
-  const balance = new Map();
-  const sumar = (id, delta) => balance.set(id, (balance.get(id) ?? 0) + delta);
-  for (const item of incluidos.value) {
-    nombres.set(item.pagador.id, item.pagador.nombre);
-    sumar(item.pagador.id, item.monto);
-    for (const r of item.repartos) {
-      nombres.set(r.usuarioId, r.usuario.nombre);
-      sumar(r.usuarioId, -r.monto);
-    }
-  }
-  return [...nombres.entries()].map(([id, nombre]) => ({ usuario: { id, nombre }, balance: balance.get(id) ?? 0 }));
-});
+// Neto con lo marcado: lo calcula el backend con la misma función que usa al
+// confirmar y lo devuelve con el borrador en cada cambio.
+const preview = computed(() => borrador.value?.balancesPreview ?? []);
 
 const textoPreview = computed(() => (preview.value.length ? formatearBalances(preview.value) : ''));
 

@@ -4,6 +4,10 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { calcularMeta } from '../../utils/inversiones.js';
 import { validarMovimiento, crearCaja } from '../../utils/movimientosAhorro.js';
+import { bloquear } from '../../utils/candado.js';
+import { requireHogarId, requirePermisoEdicion as requirePermisoHogar } from '../../utils/permisosHogar.js';
+
+const requirePermisoEdicion = (usuarioActual) => requirePermisoHogar(usuarioActual, 'editar las finanzas del hogar');
 
 /**
  * Metas de ahorro en pareja (entrega D2): fondo de emergencia, viaje, cuota
@@ -14,17 +18,6 @@ import { validarMovimiento, crearCaja } from '../../utils/movimientosAhorro.js';
  */
 
 const ORIGENES = { aporte: 'aporte_meta_hogar', retiro: 'retiro_meta_hogar' };
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar las finanzas del hogar');
-  }
-}
 
 async function requireMeta(usuarioActual, id) {
   const hogarId = requireHogarId(usuarioActual);
@@ -117,16 +110,18 @@ const pesosTexto = (n) => `$${Math.round(n).toLocaleString('es-CO')}`;
 export async function registrarMovimiento(usuarioActual, id, data) {
   const meta = await requireMeta(usuarioActual, id);
   await validarMovimiento(usuarioActual.id, data);
-  if (data.tipo === 'retiro') {
-    // Cada uno retira solo lo que ha puesto (sus aportes menos sus retiros).
-    const actual = await obtener(usuarioActual, id);
-    const tope = Math.min(actual.ahorrado, actual.miAporte);
-    if (data.monto > tope) {
-      throw new HttpError(400, `No puedes retirar más de lo que has aportado a esta meta (${pesosTexto(tope)})`);
-    }
-  }
   await prisma.$transaction(
     async (tx) => {
+      // Con el candado, un doble clic no retira dos veces: el segundo ya ve el primero.
+      await bloquear(tx, `meta-hogar:${id}`);
+      if (data.tipo === 'retiro') {
+        // Cada uno retira solo lo que ha puesto (sus aportes menos sus retiros).
+        const movimientos = await tx.metaHogarMovimiento.findMany({ where: { metaId: id } });
+        const tope = Math.min(netoMovimientos(movimientos), netoMovimientos(movimientos, usuarioActual.id));
+        if (data.monto > tope) {
+          throw new HttpError(400, `No puedes retirar más de lo que has aportado a esta meta (${pesosTexto(Math.max(0, tope))})`);
+        }
+      }
       const mov = await tx.metaHogarMovimiento.create({
         data: {
           metaId: id,
@@ -160,6 +155,23 @@ export async function eliminarMovimiento(usuarioActual, id, movId) {
   const mov = await prisma.metaHogarMovimiento.findUnique({ where: { id: movId } });
   if (!mov || mov.metaId !== id) throw new HttpError(404, 'Movimiento no encontrado');
   if (mov.usuarioId !== usuarioActual.id) throw new HttpError(403, 'Solo quien hizo el movimiento puede quitarlo');
-  await prisma.metaHogarMovimiento.delete({ where: { id: movId } });
+  await prisma.$transaction(async (tx) => {
+    await bloquear(tx, `meta-hogar:${id}`);
+    // Quitar un aporte que ya se retiró dejaría la meta (o lo tuyo) en negativo.
+    if (mov.tipo === 'aporte') {
+      const resto = await tx.metaHogarMovimiento.findMany({ where: { metaId: id, id: { not: movId } } });
+      if (netoMovimientos(resto) < 0 || netoMovimientos(resto, usuarioActual.id) < 0) {
+        throw new HttpError(409, 'Ese aporte ya se retiró: quita primero el retiro');
+      }
+    }
+    await tx.metaHogarMovimiento.delete({ where: { id: movId } });
+  });
   return obtener(usuarioActual, id);
+}
+
+/** Aportes − retiros de una lista de movimientos (de un miembro, si se indica). */
+function netoMovimientos(movimientos, usuarioId = null) {
+  return movimientos
+    .filter((m) => !usuarioId || m.usuarioId === usuarioId)
+    .reduce((a, m) => a + (m.tipo === 'aporte' ? m.monto : -m.monto), 0);
 }

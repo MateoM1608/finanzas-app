@@ -116,9 +116,9 @@
     --c-border-strong: 50 61 54;
     --c-ink-secondary: 186 196 189;
     --c-ink-tertiary: 138 150 142;
-    background-color: rgb(16 21 18);
+    background-color: rgb(var(--c-surface));
     background-image: none;
-    border-right: 1px solid rgb(33 41 36);
+    border-right: 1px solid rgb(var(--c-border));
   }
 
   html {
@@ -237,6 +237,16 @@
     @apply btn p-2 text-ink-secondary hover:text-ink-primary hover:bg-surface-hover;
   }
 
+  /* Agranda el área táctil de un botón chico (≈40px) sin cambiar cómo se ve. */
+  .tap-target {
+    position: relative;
+  }
+  .tap-target::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
   /* --- Formularios --- */
   .field {
     /* 16px en celular: con menos, el iPhone hace zoom al tocar el campo. */
@@ -266,8 +276,10 @@
   }
 
   /* Indicadores: grandes en escritorio, compactos en celular (dos por fila). */
+  /* Antes había dos reglas .stat-value y la segunda (text-2xl) ganaba en todos
+     los tamaños; se unen dejando el tamaño que de verdad se ve. */
   .stat-value {
-    @apply mt-1.5 sm:mt-2 text-base sm:text-[1.75rem] leading-tight sm:leading-none font-bold tracking-tight whitespace-nowrap;
+    @apply mt-1.5 sm:mt-2 text-2xl font-bold tracking-tight whitespace-nowrap text-ink-primary;
   }
 
   .stat-value-lg {
@@ -289,10 +301,6 @@
 
   .stat-label {
     @apply text-xs sm:text-[13px] font-medium text-ink-secondary;
-  }
-
-  .stat-value {
-    @apply text-2xl font-bold tracking-tight text-ink-primary;
   }
 
   .amount-positive {

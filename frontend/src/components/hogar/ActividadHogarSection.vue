@@ -10,12 +10,14 @@ import { formatCurrency } from '../../utils/format.js';
 const actividad = ref([]);
 const verTodo = ref(false);
 const cargando = ref(true);
+const fallo = ref(false);
 
 async function cargar() {
   try {
     actividad.value = await listarActividadHogar(40);
   } catch {
-    // Informativo.
+    // Informativo: no bloquea el resto de la pantalla.
+    fallo.value = true;
   } finally {
     cargando.value = false;
   }
@@ -46,6 +48,7 @@ function hace(fecha) {
     <h2 class="section-title">Actividad del hogar</h2>
     <p class="section-hint mb-3">Lo último que registraron, pagaron o cambiaron.</p>
     <p v-if="cargando" class="empty">Cargando…</p>
+    <p v-else-if="fallo" class="empty">No se pudo cargar la actividad.</p>
     <p v-else-if="!actividad.length" class="empty">Todavía no hay actividad. Aquí verán quién registra y paga cada cosa.</p>
     <ul v-else class="list">
       <li v-for="a in visibles" :key="a.id" class="list-row !py-2.5">

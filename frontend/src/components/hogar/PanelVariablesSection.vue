@@ -19,6 +19,7 @@ import {
   convertirCompraHogarAGasto,
 } from '../../api/comprasCuotas.js';
 import RepartoMiembros from './RepartoMiembros.vue';
+import EstadoHogarBadge from './EstadoHogarBadge.vue';
 import { listarMetodosPago } from '../../api/metodosPagoPersonales.js';
 import { useAuthStore } from '../../stores/auth.js';
 import { confirmar } from '../../composables/useConfirm.js';
@@ -209,18 +210,6 @@ async function recargarGastos() {
 
 function ordenar(lista) {
   return [...lista].sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-}
-
-// Solo presentación: insignia por estado del gasto.
-const ESTADO_INFO = {
-  por_pagar: { label: 'Por pagar', clase: 'badge-negative' },
-  pagado: { label: 'Sin cuadrar', clase: 'badge-warning' },
-  en_cuadre: { label: 'En cuadre', clase: 'badge-accent' },
-  cuadrado: { label: 'Cuadrado', clase: 'badge-positive' },
-};
-
-function estadoInfo(gasto) {
-  return ESTADO_INFO[gasto.estado] ?? null;
 }
 
 function esEditable(gasto) {
@@ -678,9 +667,7 @@ watch(
           <div class="min-w-0" :class="{ 'opacity-60': !esEditable(gasto) }">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink-primary">
               <span class="break-words">{{ gasto.item }}</span>
-              <span v-if="estadoInfo(gasto)" :class="estadoInfo(gasto).clase">
-                {{ estadoInfo(gasto).label }}
-              </span>
+              <EstadoHogarBadge :estado="gasto.estado" />
               <span v-if="gasto.compra" class="badge-neutral">Cuota {{ gasto.numeroCuota }}/{{ gasto.compra.numeroCuotas }}</span>
             </p>
             <p class="text-[13px] text-ink-tertiary mt-1">
@@ -691,7 +678,7 @@ watch(
               <select
                 v-if="puedeEditar && !gasto.compraId"
                 :id="`categoria-${gasto.id}`"
-                class="field mt-1.5 !w-auto !py-0.5 !pl-2.5 !pr-7 !text-xs !rounded-full"
+                class="field mt-1.5 !w-auto !py-0.5 !pl-2.5 !pr-7 !text-base sm:!text-xs !rounded-full"
                 :value="gasto.categoriaId ?? ''"
                 :disabled="cambiandoCategoriaId === gasto.id"
                 @change="onCambiarCategoria(gasto, $event.target.value)"
@@ -754,7 +741,7 @@ watch(
               Editar
             </button>
             <button
-              class="btn-icon !p-1.5 hover:!text-negative hover:!bg-negative/10"
+              class="btn-icon tap-target !p-1.5 hover:!text-negative hover:!bg-negative/10"
               :aria-label="`Eliminar ${gasto.item}`"
               title="Eliminar"
               :disabled="eliminandoId === gasto.id"
@@ -790,7 +777,7 @@ watch(
           <div v-if="puedeEditar" class="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            class="btn-icon !p-1.5"
+            class="btn-icon tap-target !p-1.5"
             :aria-label="`Editar ${compra.item}`"
             title="Editar compra"
             @click="abrirEdicionCompra(compra)"
@@ -800,7 +787,7 @@ watch(
           <button
             v-if="!compra.cuotas.some((q) => q.estado === 'cuadrado')"
             type="button"
-            class="btn-icon !p-1.5 hover:!text-negative"
+            class="btn-icon tap-target !p-1.5 hover:!text-negative"
             :disabled="eliminandoCompraId === compra.id"
             :aria-label="`Eliminar ${compra.item}`"
             title="Eliminar compra"

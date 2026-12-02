@@ -1,6 +1,9 @@
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { generateInvitationCode } from '../../utils/invitationCode.js';
+import { requireHogarId, requirePermisoEdicion as requirePermisoHogar } from '../../utils/permisosHogar.js';
+
+const requirePermisoEdicion = (usuarioActual) => requirePermisoHogar(usuarioActual, 'editar la configuración del hogar');
 
 const INVITACION_VIGENCIA_DIAS = 7;
 
@@ -52,19 +55,6 @@ export async function generarInvitacion(usuarioActual) {
 export async function obtenerHogarActual(usuarioActual) {
   const hogarId = requireHogarId(usuarioActual);
   return prisma.hogar.findUnique({ where: { id: hogarId } });
-}
-
-function requireHogarId(usuarioActual) {
-  if (!usuarioActual.hogarId) {
-    throw new HttpError(409, 'No perteneces a ningún hogar todavía');
-  }
-  return usuarioActual.hogarId;
-}
-
-function requirePermisoEdicion(usuarioActual) {
-  if (!usuarioActual.esAdmin && !usuarioActual.puedeEditarGastos) {
-    throw new HttpError(403, 'No tienes permiso para editar la configuración del hogar');
-  }
 }
 
 function requireAdmin(usuarioActual) {

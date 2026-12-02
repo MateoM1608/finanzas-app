@@ -4,6 +4,7 @@ import { estadoConfirmacion as estado, responderConfirmacion } from '../composab
 import AppIcon from './AppIcon.vue';
 
 const botonAceptar = ref(null);
+let focoPrevio = null;
 
 function onKey(e) {
   if (!estado.abierto) return;
@@ -18,11 +19,14 @@ watch(
   () => estado.abierto,
   async (abierto) => {
     if (abierto) {
+      focoPrevio = document.activeElement;
       document.addEventListener('keydown', onKey, true);
       await nextTick();
       botonAceptar.value?.focus();
     } else {
       document.removeEventListener('keydown', onKey, true);
+      focoPrevio?.focus?.();
+      focoPrevio = null;
     }
   },
 );
@@ -31,7 +35,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true));
 </script>
 
 <template>
-  <div v-if="estado.abierto" class="fixed inset-0 z-[60] flex items-center justify-center p-4" role="alertdialog" aria-modal="true" :aria-label="estado.mensaje">
+  <div v-if="estado.abierto" class="fixed inset-0 z-[60] flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-describedby="confirm-mensaje">
     <div class="confirm-overlay fixed inset-0 bg-overlay/50" @click="responderConfirmacion(false)" />
     <div class="confirm-panel relative w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-pop">
       <div class="flex gap-3">
@@ -41,7 +45,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true));
         >
           <AppIcon :name="estado.peligroso ? 'trash' : 'info'" class="h-5 w-5" />
         </span>
-        <p class="pt-2 text-sm text-ink-primary">{{ estado.mensaje }}</p>
+        <p id="confirm-mensaje" class="pt-2 text-sm text-ink-primary">{{ estado.mensaje }}</p>
       </div>
       <div class="mt-5 flex justify-end gap-2">
         <button type="button" class="btn-ghost" @click="responderConfirmacion(false)">Cancelar</button>
