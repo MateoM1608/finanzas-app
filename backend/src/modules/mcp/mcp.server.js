@@ -18,6 +18,7 @@ import { listarInversiones } from '../inversiones/inversiones.service.js';
 import { listarMetas } from '../metasHogar/metasHogar.service.js';
 import { listarMiembros } from '../hogares/hogares.service.js';
 import { crearGastoVariable } from '../gastosVariables/gastosVariables.service.js';
+import { calcularReparto } from '../../utils/reparto.js';
 
 /**
  * Servidor MCP de la app: las herramientas llaman a los mismos servicios que
@@ -97,6 +98,46 @@ function resolver(lista, valor, que) {
   return encontrado.id;
 }
 
+/** "Visa ••1234": el nombre con los últimos 4 dígitos, si los tiene. */
+function nombreCuenta(m) {
+  if (!m) return null;
+  return m.ultimos4 ? `${m.nombre} ••${m.ultimos4}` : m.nombre;
+}
+
+/**
+ * Busca una cuenta por id, por sus últimos 4 dígitos ("1234", "Visa 1234",
+ * "terminada en 1234") o por nombre. Si varias se llaman igual, los dígitos
+ * deciden; si no los dieron, pide que los aclaren.
+ */
+function resolverCuenta(metodos, valor) {
+  if (valor === undefined || valor === null || valor === '') return null;
+  const porId = metodos.find((m) => m.id === valor);
+  if (porId) return porId.id;
+  const digitos = String(valor).match(/(\d{4})(?!.*\d)/)?.[1];
+  const texto = normalizar(String(valor).replace(/\d+/g, ' ').replace(/terminada en|termina en|[*•#·-]/gi, ' ').replace(/\s+/g, ' '));
+  let candidatas = metodos;
+  if (digitos) {
+    const conDigitos = metodos.filter((m) => m.ultimos4 === digitos);
+    if (conDigitos.length) candidatas = conDigitos;
+    else if (!texto) throw new HttpError(400, `No encontré una cuenta terminada en ${digitos}. Opciones: ${metodos.map(nombreCuenta).join(', ') || 'ninguna'}`);
+  }
+  if (texto) {
+    const exactas = candidatas.filter((m) => normalizar(m.nombre) === texto);
+    const parecidas = candidatas.filter((m) => normalizar(m.nombre).includes(texto) || texto.includes(normalizar(m.nombre)));
+    candidatas = exactas.length ? exactas : parecidas;
+  }
+  if (candidatas.length === 1) return candidatas[0].id;
+  if (!candidatas.length) {
+    throw new HttpError(400, `No encontré la cuenta "${valor}". Opciones: ${metodos.map(nombreCuenta).join(', ') || 'ninguna'}`);
+  }
+  const activas = candidatas.filter((m) => m.activo !== false);
+  if (activas.length === 1) return activas[0].id;
+  throw new HttpError(
+    400,
+    `Hay varias cuentas que coinciden con "${valor}": ${candidatas.map(nombreCuenta).join(', ')}. Indica los últimos 4 dígitos.`,
+  );
+}
+
 function movimientoCompacto(m, tipo) {
   return {
     tipo,
@@ -104,7 +145,7 @@ function movimientoCompacto(m, tipo) {
     monto: m.monto,
     descripcion: m.descripcion ?? null,
     categoria: m.categoria?.nombre ?? null,
-    cuenta: m.metodoPago?.nombre ?? null,
+    cuenta: nombreCuenta(m.metodoPago),
     estado: m.estado,
     origen: m.origen ?? null,
     ...(m.montoUsd ? { montoUsd: m.montoUsd / 100, trm: m.trm } : {}),
@@ -132,6 +173,36 @@ function compactar(valor) {
     fuera[k] = compactar(v);
   }
   return fuera;
+}
+
+/**
+ * Pasa el reparto que dio el modelo (por nombre, en pesos o en %) a
+ * [{usuarioId, monto}] con todos los miembros: los no nombrados quedan en 0.
+ */
+function armarReparto(reparto, valor, miembros, buscarMiembro) {
+  const conMonto = reparto.filter((r) => r.monto !== undefined);
+  const conPct = reparto.filter((r) => r.porcentaje !== undefined);
+  if (conMonto.length && conPct.length) throw new HttpError(400, 'Usa en el reparto solo montos o solo porcentajes, no ambos');
+  if (conMonto.length + conPct.length !== reparto.length) {
+    throw new HttpError(400, 'Cada miembro del reparto necesita su monto o su porcentaje');
+  }
+  const porMiembro = new Map();
+  for (const r of reparto) {
+    const id = buscarMiembro(r.miembro).id;
+    if (porMiembro.has(id)) throw new HttpError(400, `El miembro "${r.miembro}" aparece dos veces en el reparto`);
+    porMiembro.set(id, conMonto.length ? r.monto : r.porcentaje);
+  }
+  const todos = miembros.map((m) => ({ usuarioId: m.id, valor: porMiembro.get(m.id) ?? 0 }));
+  if (conMonto.length) {
+    const suma = todos.reduce((s, r) => s + r.valor, 0);
+    if (suma !== valor) throw new HttpError(400, `Los montos del reparto suman ${suma} y deben sumar el valor total (${valor})`);
+    return todos.map((r) => ({ usuarioId: r.usuarioId, monto: r.valor }));
+  }
+  const sumaPct = todos.reduce((s, r) => s + r.valor, 0);
+  if (Math.abs(sumaPct - 100) > 0.01) throw new HttpError(400, `Los porcentajes del reparto suman ${sumaPct} y deben sumar 100`);
+  // Los de 0 % al principio, para que el redondeo caiga en uno con parte.
+  const orden = [...todos].sort((a, b) => a.valor - b.valor);
+  return calcularReparto(valor, orden.map((r) => ({ usuarioId: r.usuarioId, porcentaje: r.valor })));
 }
 
 function sinHogar(usuario) {
@@ -324,10 +395,16 @@ export function crearServidorMcp(usuario, { puedeRegistrar }) {
         : null;
       return {
         categoriasPersonales: categorias.map((c) => ({ nombre: c.nombre, aplicaA: c.aplicaA, activa: c.activo ?? c.activa })),
-        cuentas: metodos.map((m) => ({ nombre: m.nombre, tipo: m.tipo, activa: m.activo ?? m.activa })),
+        cuentas: metodos.map((m) => ({
+          nombre: m.nombre,
+          tipo: m.tipo,
+          ultimos4: m.ultimos4 ?? null,
+          activa: m.activo ?? m.activa,
+        })),
         hogar: hogar && {
           categorias: hogar[0].map((c) => ({ nombre: c.nombre, activa: c.activa ?? c.activo })),
           miembros: hogar[1].map((m) => ({ nombre: m.nombre, usuario: m.usuario, soyYo: m.id === usuario.id })),
+        // El reparto por defecto de un gasto del hogar es el split vigente; registrar_gasto_hogar acepta otro.
         },
       };
     }),
@@ -340,14 +417,18 @@ export function crearServidorMcp(usuario, { puedeRegistrar }) {
     descripcion: z.string().trim().min(1).max(255),
     fecha: fechaTexto.optional().describe('Por defecto hoy'),
     categoria: z.string().max(100).optional().describe('Nombre de una categoría personal (ver catalogos)'),
-    cuenta: z.string().max(100).optional().describe('Nombre de la cuenta o tarjeta (ver catalogos)'),
+    cuenta: z
+      .string()
+      .max(100)
+      .optional()
+      .describe('Nombre de la cuenta o tarjeta, o sus últimos 4 dígitos ("Visa 1234" o "1234"; ver catalogos)'),
   };
 
   async function referenciasPersonales({ categoria, cuenta }) {
     const [categorias, metodos] = await Promise.all([listarCategoriasPersonales(usuario), listarMetodosPago(usuario)]);
     return {
       categoriaId: resolver(categorias, categoria, 'la categoría'),
-      metodoPagoId: resolver(metodos, cuenta, 'la cuenta'),
+      metodoPagoId: resolverCuenta(metodos, cuenta),
     };
   }
 
@@ -398,32 +479,50 @@ export function crearServidorMcp(usuario, { puedeRegistrar }) {
     {
       title: 'Registrar gasto del hogar',
       description:
-        'Registra un gasto variable del hogar, ya pagado, repartido con el split vigente. Solo si el usuario dijo claramente que es del hogar; confirma antes de llamarla.',
+        'Registra un gasto variable del hogar, ya pagado. Por defecto se reparte con el split vigente; con "reparto" se reparte distinto (en pesos o en porcentaje, uno por miembro; los miembros que no se nombren quedan en 0). Solo si el usuario dijo claramente que es del hogar; confirma antes de llamarla, incluido el reparto.',
       inputSchema: {
         item: z.string().trim().min(1).max(150),
         valor: z.number().int().positive().max(MONTO_MAX).describe('Valor total en pesos'),
         fecha: fechaTexto.optional().describe('Por defecto hoy'),
         categoria: z.string().max(100).optional().describe('Categoría del hogar (ver catalogos)'),
         pagadoPor: z.string().max(100).optional().describe('Nombre o usuario del miembro que pagó; por defecto el usuario'),
-        cuenta: z.string().max(100).optional().describe('Cuenta con que pagó, solo si pagó el usuario'),
+        cuenta: z
+          .string()
+          .max(100)
+          .optional()
+          .describe('Cuenta con que pagó (nombre o últimos 4 dígitos), solo si pagó el usuario'),
+        reparto: z
+          .array(
+            z.object({
+              miembro: z.string().max(100).describe('Nombre o usuario del miembro'),
+              monto: z.number().int().nonnegative().max(MONTO_MAX).optional().describe('Lo que le toca, en pesos'),
+              porcentaje: z.number().min(0).max(100).optional().describe('Lo que le toca, en %'),
+            }),
+          )
+          .min(1)
+          .max(50)
+          .optional()
+          .describe('Reparto distinto al split vigente. Todos en monto (suman el valor) o todos en porcentaje (suman 100).'),
       },
       annotations: ESCRITURA,
     },
-    herramienta(async ({ item, valor, fecha, categoria, pagadoPor, cuenta }) => {
+    herramienta(async ({ item, valor, fecha, categoria, pagadoPor, cuenta, reparto }) => {
       sinHogar(usuario);
       const [categorias, miembros, metodos] = await Promise.all([
         categoriasHogar.listarCategorias(usuario),
         listarMiembros(usuario),
         listarMetodosPago(usuario),
       ]);
-      let pagoUsuarioId = usuario.id;
-      if (pagadoPor) {
-        const buscado = normalizar(pagadoPor);
-        const miembro = miembros.find((m) => normalizar(m.nombre) === buscado || normalizar(m.usuario) === buscado) ??
+      const buscarMiembro = (texto) => {
+        const buscado = normalizar(texto);
+        const miembro =
+          miembros.find((m) => normalizar(m.nombre) === buscado || normalizar(m.usuario) === buscado) ??
           miembros.find((m) => normalizar(m.nombre).includes(buscado));
-        if (!miembro) throw new HttpError(400, `No encontré al miembro "${pagadoPor}". Miembros: ${miembros.map((m) => m.nombre).join(', ')}`);
-        pagoUsuarioId = miembro.id;
-      }
+        if (!miembro) throw new HttpError(400, `No encontré al miembro "${texto}". Miembros: ${miembros.map((m) => m.nombre).join(', ')}`);
+        return miembro;
+      };
+      const pagoUsuarioId = pagadoPor ? buscarMiembro(pagadoPor).id : usuario.id;
+      const repartos = reparto ? armarReparto(reparto, valor, miembros, buscarMiembro) : undefined;
       if (cuenta && pagoUsuarioId !== usuario.id) {
         throw new HttpError(400, 'La cuenta solo se indica cuando pagó el propio usuario');
       }
@@ -433,7 +532,8 @@ export function crearServidorMcp(usuario, { puedeRegistrar }) {
         pagoUsuarioId,
         fecha: fechaDe(fecha),
         categoriaId: resolver(categorias, categoria, 'la categoría del hogar'),
-        metodoPagoId: resolver(metodos, cuenta, 'la cuenta'),
+        metodoPagoId: resolverCuenta(metodos, cuenta),
+        ...(repartos ? { repartos } : {}),
       });
       return {
         registrado: {
@@ -441,6 +541,10 @@ export function crearServidorMcp(usuario, { puedeRegistrar }) {
           valor: gasto.valorTotal,
           fecha: dia(gasto.fecha),
           pagadoPor: miembros.find((m) => m.id === gasto.pagoUsuarioId)?.nombre,
+          reparto: (gasto.repartos ?? []).map((r) => ({
+            miembro: r.usuario?.nombre ?? miembros.find((m) => m.id === r.usuarioId)?.nombre,
+            monto: r.monto,
+          })),
         },
       };
     }),

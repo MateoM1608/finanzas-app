@@ -90,5 +90,5 @@ Celular: barra inferior Movimientos · Personal · **+** · Hogar · Más. El **
 ## Lo que el asistente puede hacer por la conexión
 
 - **Consultar**: resumen personal, gasto por categoría, movimientos (con filtros), para pagar, hogar (saldo, topes, gasto por categoría del mes), límites y ahorros, patrimonio y catálogos.
-- **Registrar** (si la llave lo permite): gasto personal, ingreso personal y gasto variable del hogar ya pagado.
+- **Registrar** (si la llave lo permite): gasto personal, ingreso personal y gasto variable del hogar ya pagado (con el split vigente o con otro reparto, en pesos o en porcentaje). Las cuentas se pueden nombrar por sus últimos 4 dígitos.
 - **No puede**: compras a cuotas, "Lo pagué", pagos de tarjeta, préstamos, inversiones, ahorros, cuadres, ni editar o borrar. Para eso hay que usar la app.
