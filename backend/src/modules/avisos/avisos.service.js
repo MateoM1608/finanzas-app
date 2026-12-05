@@ -3,7 +3,7 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { asegurarCuotasHogar, seVaAPagarSola } from '../../utils/cuentasFijas.js';
 import { notificar, TIPOS_VENCIMIENTO } from '../../utils/notificaciones.js';
-import { calcularDeudaTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
+import { calcularPagosTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
 
 /**
  * Avisos de lo que hay que pagar (entrega E2): lo atrasado, lo de hoy y lo de
@@ -30,13 +30,6 @@ function estadoDe(fecha, hoy) {
 
 function aviso(base, fecha, hoy) {
   return { ...base, fecha, ...estadoDe(fecha, hoy) };
-}
-
-function enMes(anio, mes, dia) {
-  const a = anio + Math.floor(mes / 12);
-  const m = ((mes % 12) + 12) % 12;
-  const ultimo = new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(a, m, Math.min(dia, ultimo)));
 }
 
 /**
@@ -82,27 +75,22 @@ export async function calcularAvisos(usuarioActual) {
     );
   });
 
-  // --- Tarjetas: el pago se acerca y hay deuda sin pagar este ciclo ---
+  // --- Tarjetas: el día de pago se acerca o ya pasó sin registrar el pago ---
   const tarjetas = await prisma.metodoPagoPersonal.findMany({
     where: { usuarioId, tipo: 'tarjeta_credito', diaPago: { not: null } },
+    select: { id: true, nombre: true },
   });
   if (tarjetas.length) {
-    const deudas = await calcularDeudaTarjetas(usuarioId);
+    const pagos = await calcularPagosTarjetas(usuarioId, { hoy });
     for (const t of tarjetas) {
-      const deuda = deudas.get(t.id) ?? 0;
-      if (deuda <= 0) continue;
-      let pago = enMes(hoy.getUTCFullYear(), hoy.getUTCMonth(), t.diaPago);
-      if (pago < hoy) pago = enMes(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, t.diaPago);
-      if (pago > limite) continue;
-      // Si ya registró un pago de esa tarjeta en las últimas semanas, se da por pagada.
-      const pagoReciente = await prisma.gastoPersonal.count({
-        where: { usuarioId, origen: 'pago_tarjeta', tarjetaPagadaId: t.id, fecha: { gte: new Date(pago.getTime() - 25 * DIA) } },
-      });
-      if (pagoReciente) continue;
+      const p = pagos.get(t.id);
+      // Si el anterior quedó sin pagar, se avisa ese (el próximo lo incluye).
+      const cual = p?.atrasado ?? (p?.proximoPago && !p.proximoPago.registrado && p.proximoPago.fecha <= limite ? p.proximoPago : null);
+      if (!cual || cual.monto <= 0) continue;
       personales.push(
         aviso(
-          { id: `tarjeta:${t.id}:${pago.toISOString().slice(0, 10)}`, tipo: 'tarjeta', ambito: 'personal', titulo: `Pago de ${t.nombre}`, monto: deuda, enlace: `/personal/tarjetas?metodo=${t.id}`, paraMi: true },
-          pago,
+          { id: `tarjeta:${t.id}:${cual.fecha.toISOString().slice(0, 10)}`, tipo: 'tarjeta', ambito: 'personal', titulo: `Pago de ${t.nombre}`, monto: cual.monto, enlace: `/personal/tarjetas?metodo=${t.id}`, paraMi: true },
+          cual.fecha,
           hoy,
         ),
       );

@@ -1,6 +1,7 @@
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { aPesos, trmParaDeuda } from '../../utils/dolares.js';
+import { hoyUTC } from '../../utils/fechas.js';
 
 async function requireMetodoDelUsuario(usuarioId, id) {
   const metodo = await prisma.metodoPagoPersonal.findUnique({ where: { id } });
@@ -10,50 +11,57 @@ async function requireMetodoDelUsuario(usuarioId, id) {
   return metodo;
 }
 
+// Cuota de una compra a cuotas: personal, o del hogar que el usuario paga con la tarjeta.
+const DE_COMPRA = { OR: [{ compraId: { not: null } }, { pagoGastoHogar: { is: { compraId: { not: null } } } }] };
+// Cargo suelto: cualquier otro gasto con la tarjeta.
+const SUELTO = { compraId: null, OR: [{ pagoGastoHogarId: null }, { pagoGastoHogar: { is: { compraId: null } } }] };
+// Compras hechas hasta una fecha (para ciclos pasados).
+const compraHasta = (hasta) => ({
+  OR: [
+    { compra: { is: { fechaCompra: { lte: hasta } } } },
+    { compra: { is: { fechaCompra: null } }, fecha: { lte: hasta } },
+    { pagoGastoHogar: { is: { compra: { is: { fechaCompra: { lte: hasta } } } } } },
+  ],
+});
+
 /**
- * Deuda de cada tarjeta de crédito, separada en pesos y en dólares como el
- * extracto del banco: lo que se ha cargado (gastos pagados con ella: compras,
- * cuotas, pagos del hogar, deuda inicial) − los pagos registrados a la
- * tarjeta. Un cargo o un pago con `montoUsd` va a la parte en dólares (en
- * centavos); los demás, a la de pesos. `pesosDeUsd` es lo que esos dólares
- * costaron en pesos (cargos − pagos), por si no hay tasa para valorarlos.
- * Las compras con tarjeta no bajan el Disponible hasta pagarla.
+ * Deuda de cada tarjeta de crédito, como la muestra el banco y separada en
+ * pesos y en dólares: lo que se ha cargado − los pagos registrados a la
+ * tarjeta. Los cargos sueltos (gastos pagados con ella, pagos del hogar,
+ * deuda inicial) cuentan en su fecha; una compra a cuotas cuenta entera desde
+ * el día de la compra (todas sus cuotas, cobradas o no, con sus intereses),
+ * aunque cada cuota baje el Disponible solo cuando se paga la tarjeta. Un
+ * cargo o un pago con `montoUsd` va a la parte en dólares (en centavos); los
+ * demás, a la de pesos. `pesosDeUsd` es lo que esos dólares costaron en pesos
+ * (cargos − pagos), por si no hay tasa para valorarlos.
  * `hasta`: solo lo que había pasado hasta esa fecha (ciclos pasados).
  */
 export async function calcularDeudaTarjetasDetalle(usuarioId, hasta = null) {
-  const fecha = hasta ? { fecha: { lte: hasta } } : {};
-  const [cargos, pagos] = await Promise.all([
-    prisma.gastoPersonal.groupBy({
-      by: ['metodoPagoId'],
-      where: { usuarioId, estado: 'pagado', ...fecha, metodoPago: { tipo: 'tarjeta_credito' } },
-      _sum: { monto: true },
-    }),
-    prisma.gastoPersonal.groupBy({
-      by: ['tarjetaPagadaId'],
-      where: { usuarioId, estado: 'pagado', ...fecha, origen: 'pago_tarjeta', tarjetaPagadaId: { not: null } },
-      _sum: { monto: true },
-    }),
-  ]);
-  const [cargosUsd, pagosUsd] = await Promise.all([
-    prisma.gastoPersonal.groupBy({
-      by: ['metodoPagoId'],
-      where: { usuarioId, estado: 'pagado', ...fecha, metodoPago: { tipo: 'tarjeta_credito' }, montoUsd: { not: null } },
-      _sum: { monto: true, montoUsd: true },
-    }),
-    prisma.gastoPersonal.groupBy({
-      by: ['tarjetaPagadaId'],
-      where: { usuarioId, estado: 'pagado', ...fecha, origen: 'pago_tarjeta', tarjetaPagadaId: { not: null }, montoUsd: { not: null } },
-      _sum: { monto: true, montoUsd: true },
-    }),
+  const deTarjeta = { usuarioId, metodoPago: { tipo: 'tarjeta_credito' } };
+  const sueltos = { AND: [deTarjeta, { estado: 'pagado' }, SUELTO, ...(hasta ? [{ fecha: { lte: hasta } }] : [])] };
+  const cuotas = { AND: [deTarjeta, DE_COMPRA, ...(hasta ? [compraHasta(hasta)] : [])] };
+  const pagosW = { usuarioId, estado: 'pagado', origen: 'pago_tarjeta', tarjetaPagadaId: { not: null }, ...(hasta ? { fecha: { lte: hasta } } : {}) };
+  const enUsd = { montoUsd: { not: null } };
+  const porMetodo = (where, conUsd = false) =>
+    prisma.gastoPersonal.groupBy({ by: ['metodoPagoId'], where: conUsd ? { AND: [where, enUsd] } : where, _sum: { monto: true, montoUsd: true } });
+  const porTarjetaPagada = (conUsd = false) =>
+    prisma.gastoPersonal.groupBy({ by: ['tarjetaPagadaId'], where: conUsd ? { ...pagosW, ...enUsd } : pagosW, _sum: { monto: true, montoUsd: true } });
+  const [cargosSueltos, cargosCuotas, pagos, sueltosUsd, cuotasUsd, pagosUsd] = await Promise.all([
+    porMetodo(sueltos),
+    porMetodo(cuotas),
+    porTarjetaPagada(),
+    porMetodo(sueltos, true),
+    porMetodo(cuotas, true),
+    porTarjetaPagada(true),
   ]);
   const deuda = new Map();
   const de = (id) => {
     if (!deuda.has(id)) deuda.set(id, { pesos: 0, usd: 0, pesosDeUsd: 0 });
     return deuda.get(id);
   };
-  for (const c of cargos) de(c.metodoPagoId).pesos += c._sum.monto ?? 0;
+  for (const c of [...cargosSueltos, ...cargosCuotas]) de(c.metodoPagoId).pesos += c._sum.monto ?? 0;
   for (const p of pagos) de(p.tarjetaPagadaId).pesos -= p._sum.monto ?? 0;
-  for (const c of cargosUsd) {
+  for (const c of [...sueltosUsd, ...cuotasUsd]) {
     const d = de(c.metodoPagoId);
     d.pesos -= c._sum.monto ?? 0;
     d.pesosDeUsd += c._sum.monto ?? 0;
@@ -83,6 +91,79 @@ export async function calcularDeudaTarjetas(usuarioId, { hasta = null, trm } = {
   const deuda = new Map();
   for (const [id, d] of detalle) deuda.set(id, deudaEnPesos(d, tasa));
   return deuda;
+}
+
+const DIA = 24 * 60 * 60 * 1000;
+
+/** Día `dia` del mes (`mes` puede pasarse de 0–11); en meses cortos, el último. */
+function diaDelMes(anio, mes, dia) {
+  const a = anio + Math.floor(mes / 12);
+  const m = ((mes % 12) + 12) % 12;
+  const ultimo = new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(a, m, Math.min(dia, ultimo)));
+}
+
+/**
+ * Lo que toca pagar de cada tarjeta con día de pago. La deuda incluye las
+ * cuotas futuras de las compras a cuotas; lo que se debe a una fecha de pago
+ * es la deuda menos lo que tiene fecha después (cuotas de los meses
+ * siguientes y cargos posteriores).
+ * - `proximoPago` {fecha, monto, registrado}: el próximo día de pago (hoy o
+ *   después). `registrado` si ya hay un pago a la tarjeta después del día de
+ *   pago anterior (puede haber sido un pago mínimo).
+ * - `atrasado` {fecha, monto} o null: el día de pago anterior ya pasó, quedó
+ *   algo por pagar a esa fecha y no se registró ningún pago desde unas
+ *   semanas antes de ese día.
+ * Devuelve Map tarjetaId → { deuda, detalle, trm, proximoPago, atrasado }.
+ */
+export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) {
+  const [tarjetas, detalle] = await Promise.all([
+    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: 'tarjeta_credito' }, select: { id: true, diaPago: true } }),
+    calcularDeudaTarjetasDetalle(usuarioId),
+  ]);
+  const hayUsd = [...detalle.values()].some((d) => d.usd);
+  const trm = hayUsd ? await trmParaDeuda(usuarioId) : null;
+  const desde = new Date(hoy.getTime() - 40 * DIA);
+  const [posteriores, pagos] = await Promise.all([
+    // Cargos con fecha reciente o futura: los que pueden quedar después de un día de pago.
+    prisma.gastoPersonal.findMany({
+      where: {
+        AND: [
+          { usuarioId, metodoPago: { tipo: 'tarjeta_credito' }, fecha: { gt: desde } },
+          { OR: [DE_COMPRA, { AND: [SUELTO, { estado: 'pagado' }] }] },
+        ],
+      },
+      select: { metodoPagoId: true, fecha: true, monto: true, montoUsd: true },
+    }),
+    prisma.gastoPersonal.findMany({
+      where: { usuarioId, estado: 'pagado', origen: 'pago_tarjeta', tarjetaPagadaId: { not: null }, fecha: { gte: new Date(hoy.getTime() - 60 * DIA) } },
+      select: { tarjetaPagadaId: true, fecha: true },
+    }),
+  ]);
+  const valor = (c) => (c.montoUsd != null && trm ? aPesos(c.montoUsd, trm) : c.monto);
+
+  const res = new Map();
+  for (const t of tarjetas) {
+    const d = detalle.get(t.id) ?? { pesos: 0, usd: 0, pesosDeUsd: 0 };
+    const deuda = deudaEnPesos(d, trm);
+    const item = { deuda, detalle: d, trm: d.usd ? trm : null, proximoPago: null, atrasado: null };
+    res.set(t.id, item);
+    if (!t.diaPago) continue;
+    let proximo = diaDelMes(hoy.getUTCFullYear(), hoy.getUTCMonth(), t.diaPago);
+    let anterior = diaDelMes(hoy.getUTCFullYear(), hoy.getUTCMonth() - 1, t.diaPago);
+    if (proximo < hoy) {
+      anterior = proximo;
+      proximo = diaDelMes(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, t.diaPago);
+    }
+    const debidoAl = (fecha) =>
+      Math.max(0, deuda - posteriores.filter((c) => c.metodoPagoId === t.id && c.fecha > fecha).reduce((acc, c) => acc + valor(c), 0));
+    const pagosTarjeta = pagos.filter((p) => p.tarjetaPagadaId === t.id);
+    item.proximoPago = { fecha: proximo, monto: debidoAl(proximo), registrado: pagosTarjeta.some((p) => p.fecha > anterior) };
+    const montoAnterior = debidoAl(anterior);
+    const pagoAnterior = pagosTarjeta.some((p) => p.fecha >= new Date(anterior.getTime() - 25 * DIA));
+    if (montoAnterior > 0 && !pagoAnterior) item.atrasado = { fecha: anterior, monto: montoAnterior };
+  }
+  return res;
 }
 
 /**
@@ -121,28 +202,30 @@ const publico = (s) => (s ? { monto: s.monto, fecha: s.fecha, montoUsd: s.montoU
  * los dólares a la TRM de hoy), `deudaPesos`, `deudaUsd` (centavos) y, si
  * tiene cupo, `cupoDisponible` (el cupo es uno solo, en pesos: lo consumen
  * las dos partes). `trmDeuda` es la tasa usada (null si no hubo).
+ * `proximoPago` y `pagoAtrasado`: ver calcularPagosTarjetas.
  */
 export async function listarMetodosPago(usuarioActual) {
   const usuarioId = usuarioActual.id;
-  const [metodos, detalle, iniciales] = await Promise.all([
+  const [metodos, pagos, iniciales] = await Promise.all([
     prisma.metodoPagoPersonal.findMany({ where: { usuarioId }, orderBy: { nombre: 'asc' } }),
-    calcularDeudaTarjetasDetalle(usuarioId),
+    calcularPagosTarjetas(usuarioId),
     saldosIniciales(usuarioId),
   ]);
-  const hayUsd = [...detalle.values()].some((d) => d.usd);
-  const trm = hayUsd ? await trmParaDeuda(usuarioId) : null;
   return metodos.map((m) => {
     if (m.tipo !== 'tarjeta_credito') return { ...m, saldoInicial: publico(iniciales.get(m.id)) };
-    const d = detalle.get(m.id) ?? { pesos: 0, usd: 0, pesosDeUsd: 0 };
-    const deuda = deudaEnPesos(d, trm);
+    const p = pagos.get(m.id);
+    const d = p?.detalle ?? { pesos: 0, usd: 0 };
+    const deuda = p?.deuda ?? 0;
     return {
       ...m,
       saldoInicial: publico(iniciales.get(m.id)),
       deuda,
       deudaPesos: d.pesos,
       deudaUsd: d.usd,
-      trmDeuda: d.usd ? trm : null,
+      trmDeuda: p?.trm ?? null,
       cupoDisponible: m.cupo ? m.cupo - deuda : null,
+      proximoPago: p?.proximoPago ?? null,
+      pagoAtrasado: p?.atrasado ?? null,
     };
   });
 }

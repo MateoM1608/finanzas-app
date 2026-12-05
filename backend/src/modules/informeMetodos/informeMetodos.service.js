@@ -1,7 +1,7 @@
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { hoyUTC } from '../../utils/fechas.js';
-import { calcularDeudaTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
+import { calcularPagosTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
 
 /**
  * Informe de un método de pago del usuario (privado): lo que salió y entró
@@ -37,6 +37,7 @@ const SELECT_MOV = {
   numeroCuota: true,
   capital: true,
   interes: true,
+  montoUsd: true,
   categoria: { select: { nombre: true } },
 };
 
@@ -73,22 +74,37 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
       ingresos: ingresosMes,
       totalIngresos: sumar(ingresosMes),
     },
+    // Lo del mes agrupable por día: salidas y entradas (en una tarjeta se
+    // reemplaza abajo por cargos, compras y pagos).
+    movimientos: [
+      ...gastosMes.map((g) => ({
+        tipo: 'salida',
+        id: g.id,
+        fecha: g.fecha,
+        titulo: g.descripcion || g.categoria?.nombre || 'Gasto',
+        monto: g.monto,
+        origen: g.origen,
+        categoria: g.categoria?.nombre ?? null,
+        numeroCuota: g.numeroCuota,
+      })),
+      ...ingresosMes.map((i) => ({ tipo: 'entrada', id: i.id, fecha: i.fecha, titulo: i.descripcion || 'Ingreso', monto: i.monto, origen: i.origen })),
+    ].sort((a, b) => b.fecha - a.fecha),
     tarjeta: null,
   };
   if (metodo.tipo !== 'tarjeta_credito') return informe;
 
   // --- Tarjeta de crédito ---
   const [deudas, cargos, pagos] = await Promise.all([
-    calcularDeudaTarjetas(usuarioId),
+    calcularPagosTarjetas(usuarioId, { hoy }),
     // Todo lo que se carga a la tarjeta (incluye cuotas futuras aún pendientes)
     prisma.gastoPersonal.findMany({
       where: { usuarioId, metodoPagoId: metodoId, origen: { not: 'pago_tarjeta' } },
       select: {
         ...SELECT_MOV,
         compraId: true,
-        compra: { select: { id: true, descripcion: true, numeroCuotas: true, tasaMensual: true, cuotasPagadasAntes: true } },
+        compra: { select: { id: true, descripcion: true, numeroCuotas: true, tasaMensual: true, cuotasPagadasAntes: true, fechaCompra: true, montoTotal: true } },
         pagoGastoHogar: {
-          select: { compra: { select: { id: true, item: true, numeroCuotas: true, tasaMensual: true, cuotasPagadasAntes: true } } },
+          select: { compra: { select: { id: true, item: true, numeroCuotas: true, tasaMensual: true, cuotasPagadasAntes: true, fechaCompra: true, montoTotal: true } } },
         },
       },
       orderBy: { fecha: 'asc' },
@@ -108,7 +124,10 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
     if (!compraPersonal && !compraHogar) continue;
     const clave = compraPersonal ? `p:${compraPersonal.id}` : `h:${compraHogar.id}`;
     const actual = compras.get(clave) ?? {
+      id: clave,
       nombre: compraPersonal ? compraPersonal.descripcion : compraHogar.item,
+      fechaCompra: (compraPersonal ?? compraHogar).fechaCompra ?? c.fecha,
+      montoTotal: (compraPersonal ?? compraHogar).montoTotal,
       origen: compraPersonal ? 'personal' : 'hogar',
       numeroCuotas: (compraPersonal ?? compraHogar).numeroCuotas,
       tasaMensual: (compraPersonal ?? compraHogar).tasaMensual,
@@ -146,8 +165,48 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
     fila.capital += c.monto - (c.interes ?? 0);
   }
 
+  // Movimientos del mes en la tarjeta: cargos sueltos, cada compra a cuotas una
+  // sola vez en su fecha de compra (con su avance) y los pagos a la tarjeta.
+  const enMes = (f) => f >= rango.gte && f <= rango.lte;
+  const sueltos = cargos
+    .filter((c) => !c.compra && !c.pagoGastoHogar?.compra && c.estado === 'pagado' && enMes(c.fecha))
+    .map((c) => ({
+      tipo: 'cargo',
+      id: c.id,
+      fecha: c.fecha,
+      titulo: c.descripcion || c.categoria?.nombre || 'Gasto',
+      monto: c.monto,
+      montoUsd: c.montoUsd,
+      origen: c.origen,
+      categoria: c.categoria?.nombre ?? null,
+    }));
+  const comprasMes = [...compras.values()]
+    .filter((c) => enMes(c.fechaCompra))
+    .map((c) => {
+      const cobradas = Math.min(c.cuotasCobradas, c.numeroCuotas);
+      return {
+        tipo: 'compra',
+        id: c.id,
+        fecha: c.fechaCompra,
+        titulo: c.nombre,
+        monto: c.montoTotal,
+        origen: c.origen,
+        cuotasCobradas: cobradas,
+        numeroCuotas: c.numeroCuotas,
+        completa: cobradas >= c.numeroCuotas,
+        proximaCuota: c.proximaCuota,
+      };
+    });
+  const pagosMes = pagos
+    .filter((p) => enMes(p.fecha))
+    .map((p) => ({ tipo: 'pago', id: p.id, fecha: p.fecha, titulo: 'Pago a la tarjeta', monto: p.monto, montoUsd: p.montoUsd, desde: p.metodoPago?.nombre ?? null }));
+  informe.movimientos = [...sueltos, ...comprasMes, ...pagosMes].sort((a, b) => b.fecha - a.fecha);
+
+  const estadoPago = deudas.get(metodoId);
   informe.tarjeta = {
-    deuda: deudas.get(metodoId) ?? 0,
+    deuda: estadoPago?.deuda ?? 0,
+    proximoPago: estadoPago?.proximoPago ?? null,
+    atrasado: estadoPago?.atrasado ?? null,
     comprasVivas: [...compras.values()].filter((c) => c.saldoPendiente > 0),
     pagos,
     proximosPagos: [...proximos.values()].sort((a, b) => a.periodo.localeCompare(b.periodo)),

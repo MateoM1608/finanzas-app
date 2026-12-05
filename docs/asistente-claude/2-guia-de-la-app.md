@@ -19,7 +19,7 @@ Por qué importa, con ejemplos:
 
 - **Disponible**: todo lo recibido menos todo lo pagado, desde siempre. Es "cuánta plata tengo en mis cuentas según la app". No resta la deuda de tarjetas, que se muestra aparte.
 - **Neto del ciclo**: ingresos reales menos consumo del ciclo actual, comparado con el ciclo anterior. El ciclo personal es mensual por defecto (se puede cambiar a quincenal u otro en Configuración personal).
-- **Deuda de tarjetas**: lo que debo en tarjetas de crédito, en pesos y en dólares por separado (el total usa la TRM de hoy).
+- **Deuda de tarjetas**: lo que debo en tarjetas de crédito, como lo muestra el banco: incluye todas las cuotas que faltan de las compras a cuotas, desde el día de la compra. En pesos y en dólares por separado (el total usa la TRM de hoy). Lo que toca pagar en la próxima fecha de pago se muestra aparte.
 - **Patrimonio**: Disponible + inversiones (mías y mi parte de las del hogar) + lo ahorrado + mis aportes a metas del hogar − deuda de tarjetas − préstamos (míos y mi parte de los del hogar).
 - **Te quedaría libre** (Mis próximos meses): ingresos esperados de cada mes menos lo ya comprometido (fijos, cuotas, mi parte de las cuentas del hogar).
 
@@ -35,7 +35,7 @@ Por qué importa, con ejemplos:
 - **Ahorros**: metas personales con una regla (porcentaje o monto fijo sobre el ingreso menos obligatorios, o sobre el disponible). Cuando todos los gastos obligatorios del período quedan pagados, la app calcula cuánto sugiere ahorrar (el pronóstico). Semáforo: 🟡 falta, 🔵 cumplido, 🟢 superado. Las metas automáticas se debitan solas; las manuales se aportan a mano.
 - **Próximos meses**: por mes, ingresos esperados, comprometido y "Te quedaría libre".
 
-**Tarjetas y cuentas**: por cada método de pago, lo que salió y entró en el mes. En tarjetas de crédito: deuda (pesos y dólares), cupo disponible, "Registrar pago", intereses cobrados, compras a cuotas vivas, próximos cargos y **Extractos** (por cada corte: lo que la app espera, el total del banco y los ajustes para explicar la diferencia: otro valor, cargo que faltaba, cargo que no reconozco, no lo cobró; después, "Marcar revisado").
+**Tarjetas y cuentas**: por cada método de pago, sus movimientos del mes agrupados por día. En tarjetas de crédito: deuda total (pesos y dólares, con las cuotas que faltan), cupo disponible, "Para pagar el…" (o "Sin pagar desde…" si pasó el día de pago sin registrar el pago), "Registrar pago", cada compra a cuotas con su avance (1/3, 2/3… o Pagado), compras a cuotas vivas, próximos cargos y el botón **Extractos** (por cada corte: lo que la app espera, el total del banco y los ajustes para explicar la diferencia: otro valor, cargo que faltaba, cargo que no reconozco, no lo cobró; después, "Marcar revisado").
 
 **Patrimonio**: el total y sus partes: Cuentas, **Préstamos** (personales y del hogar, con tabla de cuotas, intereses por pagar, abonos a capital y "Si te sobra plata, abona primero a…", empezando por la tasa más alta) e **Inversiones** (CDT, fondo, acciones, cripto, finca raíz, otro; aportes, retiros, "Actualizar valor", ganancia y rentabilidad).
 
