@@ -1,6 +1,7 @@
 import { metodoSiEsDe } from './pertenencia.js';
 import { prisma } from '../config/prisma.js';
 import { hoyUTC } from './fechas.js';
+import { actualizarFechaCobro } from './fechaCobroHogar.js';
 
 /**
  * Movimientos de CAJA del hogar en el panel personal (origen `pago_hogar`):
@@ -36,6 +37,8 @@ export async function sincronizarPagoCuota(tx, cuotaId) {
 
 /** Sincroniza el movimiento de un gasto variable o una cuota de compra del hogar (GastoVariablePareja). */
 export async function sincronizarPagoGasto(tx, gastoId) {
+  // Con tarjeta de crédito, el gasto entra al saldo del hogar cuando la tarjeta lo cobra.
+  await actualizarFechaCobro(tx, gastoId);
   const gasto = await tx.gastoVariablePareja.findUnique({
     where: { id: gastoId },
     include: {

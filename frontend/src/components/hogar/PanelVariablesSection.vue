@@ -113,7 +113,7 @@ async function actualizarSugerencia() {
   if (llenando || !aCuotas.value || !fecha.value) return;
   const metodo = pagaYo.value ? misMetodos.value.find((m) => m.id === metodoPagoId.value) : null;
   modoCobro.value = modoCobroSugerido(metodo);
-  hInteres.value = metodo?.tasaMensual > 0 && Number(numeroCuotas.value) !== 1 ? 'tarjeta' : 'sin';
+  hInteres.value = metodo?.tasaMensual > 0 ? 'tarjeta' : 'sin';
   try {
     primeraCuota.value = await sugerirPrimeraCuota(fecha.value, pagaYo.value ? metodoPagoId.value || undefined : undefined);
   } catch {
@@ -124,17 +124,10 @@ watch([aCuotas, metodoPagoId, fecha, pagoUsuarioId], actualizarSugerencia);
 
 // La tasa de la tarjeta solo se conoce si quien paga es el usuario actual (sus métodos).
 const metodoCompraHogar = computed(() => (pagaYo.value ? misMetodos.value.find((m) => m.id === metodoPagoId.value) : null));
-// A 1 cuota la tarjeta no cobra interés: se paga entera con el extracto.
-const unaCuota = computed(() => Number(numeroCuotas.value) === 1);
-watch(unaCuota, (una) => {
-  if (llenando) return;
-  if (una && hInteres.value === 'tarjeta') hInteres.value = 'sin';
-  else if (!una && hInteres.value === 'sin' && metodoCompraHogar.value?.tasaMensual > 0) hInteres.value = 'tarjeta';
-});
 
 const valorCuota = computed(() => {
   const n = Number(numeroCuotas.value);
-  return n >= 1 && Number(valorTotal.value) > 0 ? Math.floor(Number(valorTotal.value) / n) : null;
+  return n >= 2 && Number(valorTotal.value) > 0 ? Math.floor(Number(valorTotal.value) / n) : null;
 });
 
 const comprasActivas = computed(() => compras.value.filter((c) => c.cuotas.some((q) => q.estado !== 'cuadrado')));
@@ -497,7 +490,7 @@ watch(
     <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
       <div class="min-w-0">
         <h3 id="gastos-variables-titulo" class="section-title">Gastos variables</h3>
-        <p class="section-hint">Mercado, compras y gastos puntuales. Ya están pagados, así que entran al saldo de una vez.</p>
+        <p class="section-hint">Mercado, compras y gastos puntuales. Entran al saldo de una vez; lo pagado con tarjeta de crédito, el día en que la tarjeta lo cobra.</p>
       </div>
       <button v-if="puedeEditar" class="btn-primary" @click="abrirNuevo">
         <AppIcon name="plus" class="h-4 w-4" />
@@ -558,7 +551,7 @@ watch(
             v-model="numeroCuotas"
             type="number"
             :label="enCurso ? 'Total de cuotas de la compra' : 'Número de cuotas'"
-            hint="1 si la pagas completa con el extracto de la tarjeta."
+            hint="Desde 2. Si la pagas completa con el extracto, regístrala como gasto normal con la tarjeta."
             required
           />
           <FormField
@@ -586,15 +579,12 @@ watch(
             <div>
               <label class="label" for="compra-hogar-interes">Interés</label>
               <select id="compra-hogar-interes" v-model="hInteres" class="field">
-                <option v-if="metodoCompraHogar?.tasaMensual > 0 && !unaCuota" value="tarjeta">
+                <option v-if="metodoCompraHogar?.tasaMensual > 0" value="tarjeta">
                   El de la tarjeta ({{ formatTasa(metodoCompraHogar.tasaMensual) }})
                 </option>
                 <option value="sin">Sin interés</option>
                 <option value="otra">Otra tasa</option>
               </select>
-              <p v-if="unaCuota && hInteres === 'sin'" class="mt-1 text-xs text-ink-tertiary">
-                A 1 cuota la tarjeta no cobra interés: se paga completa con el extracto.
-              </p>
             </div>
             <template v-if="hInteres === 'otra'">
               <FormField v-model="hTasa" type="number" step="0.01" label="Tasa mensual (%)" required />
@@ -667,11 +657,14 @@ watch(
           <div class="min-w-0" :class="{ 'opacity-60': !esEditable(gasto) }">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink-primary">
               <span class="break-words">{{ gasto.item }}</span>
-              <EstadoHogarBadge :estado="gasto.estado" />
+              <EstadoHogarBadge :estado="gasto.estado" :fecha-cobro="gasto.fechaCobro" />
               <span v-if="gasto.compra" class="badge-neutral">Cuota {{ gasto.numeroCuota }}/{{ gasto.compra.numeroCuotas }}</span>
             </p>
             <p class="text-[13px] text-ink-tertiary mt-1">
               {{ formatDate(gasto.fecha) }} · Pagó {{ gasto.pagador.nombre }}<template v-if="gasto.metodoPago"> con {{ gasto.metodoPago.nombre }}</template>
+            </p>
+            <p v-if="gasto.fechaCobro" class="text-[13px] text-ink-tertiary">
+              La tarjeta lo cobra el {{ formatDate(gasto.fechaCobro) }}: {{ gasto.fechaCobro.slice(0, 10) > hoyISO() ? 'desde ese día entra' : 'desde ese día entró' }} al saldo y al cuadre.
             </p>
             <template v-if="categorias.length">
               <label :for="`categoria-${gasto.id}`" class="sr-only">Categoría de {{ gasto.item }}</label>

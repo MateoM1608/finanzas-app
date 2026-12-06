@@ -66,7 +66,7 @@ Celular: barra inferior Movimientos · Personal · **+** · Hogar · Más. El **
 | Algo que pago todos los meses (arriendo propio, celular, gimnasio) | Configuración personal → Gastos fijos (frecuencia, fecha de inicio, automático o manual, obligatorio o no). La app crea cada mes la fila sola |
 | Sueldo u otro ingreso recurrente | Configuración personal → Ingresos fijos |
 | Ingreso suelto | + → Ingreso personal |
-| Gasto del hogar que pagué yo (mercado, domicilio) | + → Gasto del hogar (o Hogar → Gastos → Agregar). Se reparte con el split vigente y entra al saldo de una vez |
+| Gasto del hogar que pagué yo (mercado, domicilio) | + → Gasto del hogar (o Hogar → Gastos → Agregar). Se reparte con el split vigente y entra al saldo de una vez. Si lo pagué con tarjeta de crédito, entra al saldo y al cuadre el día en que la tarjeta lo cobra ("En la tarjeta" hasta entonces) |
 | Cuenta del hogar que llega cada mes (arriendo, servicios) | Configuración del hogar → Cuentas fijas (calendario, monto fijo o variable, responsable). Cada mes: Hogar → Cuentas fijas → "Lo pagué" (monto si es variable y quién pagó) |
 | Cuenta del hogar que se debita sola (Netflix, ChatGPT) | Cuenta fija con monto fijo, responsable y "Se paga sola" |
 | Compra a cuotas del hogar | Hogar → Gastos → Agregar, marcando a cuotas |
@@ -82,6 +82,8 @@ Celular: barra inferior Movimientos · Personal · **+** · Hogar · Más. El **
 
 - Lo personal es privado: la otra persona del hogar no ve mis gastos, ingresos, cuentas ni con qué tarjeta pagué algo del hogar.
 - Una cuenta fija del hogar que nadie ha marcado como pagada no genera deuda entre nosotros.
+- Un gasto del hogar pagado con tarjeta de crédito no se cuadra hasta el día de pago de la tarjeta (según su corte): si se compra el 27 de noviembre con corte el 30 y pago el 15, entra al cuadre desde el 15 de diciembre.
+- Las compras a cuotas son de 2 cuotas o más; una compra de contado con tarjeta se registra como gasto normal con la tarjeta.
 - Los movimientos que vienen de otra pantalla (fijos, cuotas, préstamos, ahorros, inversiones, hogar, punto de partida) no se editan ni se borran desde Movimientos: se cambian en su pantalla.
 - Un gasto fijo no se borra (se regeneraría): se desactiva en Configuración personal.
 - Lo pendiente no cuenta en el Disponible hasta que se marca pagado o recibido.

@@ -87,7 +87,9 @@ const totalIncluido = computed(() => todos.value.filter(incluido).reduce((a, i) 
                   />
                   <span class="min-w-0">
                     <span class="block font-medium text-ink-primary" :class="{ 'line-through': !incluido(item) }">{{ item.nombre }}</span>
-                    <span class="block text-ink-tertiary">{{ formatDate(item.fecha) }}</span>
+                    <span class="block text-ink-tertiary">
+                      {{ formatDate(item.fecha) }}<template v-if="item.fechaCobro"> · la tarjeta lo cobra el {{ formatDate(item.fechaCobro) }}</template>
+                    </span>
                   </span>
                 </label>
               </td>

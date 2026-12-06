@@ -592,6 +592,10 @@ model GastoVariablePareja {
   capital         Int?
   interes         Int?
   fechaPago       DateTime?        @map("fecha_pago")
+  // Gasto pagado con tarjeta de crédito: día en que la tarjeta lo cobra (el
+  // pago del extracto en que entra). Entra al saldo y a los cuadres ese día;
+  // `fecha` sigue siendo el día de la compra (informes y topes). Null: el mismo día.
+  fechaCobro      DateTime?        @map("fecha_cobro")
   // Método de pago personal con el que se pagó (privado: solo lo ve quien pagó).
   // Quién lo registró (o marcó pagada la cuota): para "Registrado por" y la actividad.
   registradoPorId String?          @map("registrado_por_id")

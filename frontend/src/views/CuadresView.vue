@@ -120,11 +120,12 @@ async function ejecutarConfirmacion() {
 }
 
 // Lo pagado con fecha futura (cuotas automáticas, cuentas pagadas antes de
-// tiempo) llega desmarcado en "Próximos": se marca solo si se quiere adelantar.
+// tiempo, compras con tarjeta que la tarjeta aún no cobra) llega desmarcado
+// en "Próximos": se marca solo si se quiere adelantar.
 const grupos = computed(() => {
   const items = borrador.value?.items ?? [];
   const hoy = hoyISO();
-  const esFuturo = (i) => String(i.fecha).slice(0, 10) > hoy;
+  const esFuturo = (i) => String(i.fechaCobro ?? i.fecha).slice(0, 10) > hoy;
   const vigentes = items.filter((i) => !esFuturo(i));
   return [
     { id: 'recurrente', titulo: 'Cuentas fijas', items: vigentes.filter((i) => i.tipoOrigen === 'recurrente') },

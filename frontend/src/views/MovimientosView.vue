@@ -863,6 +863,9 @@ function iconoDe(tipo, mov) {
             <dd class="font-medium text-ink-primary">{{ detalle.mov.registradoPor.nombre }}</dd>
           </div>
         </dl>
+        <p v-if="detalle.mov.pagoGastoHogar?.fechaCobro" class="text-[13px] text-ink-tertiary">
+          La tarjeta lo cobra el {{ formatDate(detalle.mov.pagoGastoHogar.fechaCobro) }}: desde ese día entra al saldo y al cuadre del hogar.
+        </p>
         <p v-if="esDelHogar(detalle.mov)" class="text-[13px] text-ink-tertiary">
           Viene del hogar: se edita en Hogar. Aquí solo eliges con qué cuenta salió o entró (solo lo ves tú).
         </p>

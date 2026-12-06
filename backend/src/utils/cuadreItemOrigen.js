@@ -48,6 +48,7 @@ export async function obtenerOrigenesDetalladosPorLote(items, client = prisma) {
     mapa.set(`variable:${gasto.id}`, {
       nombre: gasto.item,
       fecha: gasto.fecha,
+      fechaCobro: gasto.fechaCobro,
       monto: gasto.valorTotal,
       estado: gasto.estado,
       pagador: gasto.pagador,

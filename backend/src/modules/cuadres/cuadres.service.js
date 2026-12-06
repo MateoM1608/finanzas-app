@@ -4,6 +4,7 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { obtenerOrigenesDetalladosPorLote, origenClave } from '../../utils/cuadreItemOrigen.js';
 import { asegurarCuotasHogar } from '../../utils/cuentasFijas.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { porDiaDeCobro } from '../../utils/fechaCobroHogar.js';
 import { requireHogarId, requirePermisoEdicion as requirePermisoHogar } from '../../utils/permisosHogar.js';
 
 const requirePermisoEdicion = (usuarioActual) => requirePermisoHogar(usuarioActual, 'cuadrar las cuentas del hogar');
@@ -113,7 +114,8 @@ async function buscarPagadosSinCuadrar(hogarId, filtroFecha) {
       where: { concepto: { hogarId }, estado: 'pagado', fecha: filtroFecha },
     }),
     prisma.gastoVariablePareja.findMany({
-      where: { hogarId, estado: 'pagado', fecha: filtroFecha },
+      // Lo pagado con tarjeta entra cuando la tarjeta lo cobra.
+      where: { hogarId, estado: 'pagado', ...porDiaDeCobro(filtroFecha) },
     }),
   ]);
   return { cuotas, variables };
@@ -427,7 +429,7 @@ export async function obtenerSaldo(usuarioActual) {
       select: { id: true },
     }),
     prisma.gastoVariablePareja.findMany({
-      where: { hogarId, estado: { in: ['pagado', 'en_cuadre'] }, fecha: { lte: hoy } },
+      where: { hogarId, estado: { in: ['pagado', 'en_cuadre'] }, ...porDiaDeCobro({ lte: hoy }) },
       select: { id: true },
     }),
     prisma.usuario.findMany({ where: { hogarId }, select: { id: true, nombre: true }, orderBy: { creadoEn: 'asc' } }),

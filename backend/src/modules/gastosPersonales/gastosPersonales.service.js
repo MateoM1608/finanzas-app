@@ -1,4 +1,5 @@
 import { validarReferenciasPropias } from '../../utils/pertenencia.js';
+import { actualizarFechaCobro } from '../../utils/fechaCobroHogar.js';
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { asegurarGastosFijos, asegurarPagosAutomaticosHogar } from '../../utils/instanciasFijasPersonales.js';
@@ -15,6 +16,7 @@ const INCLUDE_GASTO = {
     select: {
       compraId: true,
       numeroCuota: true,
+      fechaCobro: true,
       compra: { select: { id: true, item: true, numeroCuotas: true, fechaCompra: true, montoTotal: true } },
     },
   },
@@ -207,6 +209,7 @@ export async function cambiarMetodoGastoPersonal(usuarioId, gastoId, metodoPagoI
       await tx.gastoRecurrenteInstancia.update({ where: { id: gasto.pagoCuotaHogarId }, data: { metodoPagoId: metodo } });
     } else if (gasto.pagoGastoHogarId) {
       await tx.gastoVariablePareja.update({ where: { id: gasto.pagoGastoHogarId }, data: { metodoPagoId: metodo } });
+      await actualizarFechaCobro(tx, gasto.pagoGastoHogarId);
     }
     return tx.gastoPersonal.update({ where: { id: gastoId }, data: { metodoPagoId: metodo }, include: INCLUDE_GASTO });
   });

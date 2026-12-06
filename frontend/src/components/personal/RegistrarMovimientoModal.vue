@@ -68,7 +68,7 @@ async function actualizarSugerenciaCuota() {
   if (llenando || !gACuotas.value || !gFecha.value) return;
   const metodo = metodos.value.find((m) => m.id === gMetodoPagoId.value);
   gModoCobro.value = modoCobroSugerido(metodo);
-  gInteres.value = metodo?.tasaMensual > 0 && Number(gNumeroCuotas.value) !== 1 ? 'tarjeta' : 'sin';
+  gInteres.value = metodo?.tasaMensual > 0 ? 'tarjeta' : 'sin';
   try {
     gPrimeraCuota.value = await sugerirPrimeraCuota(gFecha.value, gMetodoPagoId.value || undefined);
   } catch {
@@ -78,12 +78,6 @@ async function actualizarSugerenciaCuota() {
 watch([gACuotas, gMetodoPagoId, gFecha], actualizarSugerenciaCuota);
 
 const metodoSeleccionado = computed(() => metodos.value.find((m) => m.id === gMetodoPagoId.value));
-const gUnaCuota = computed(() => Number(gNumeroCuotas.value) === 1);
-watch(gUnaCuota, (una) => {
-  if (llenando) return;
-  if (una && gInteres.value === 'tarjeta') gInteres.value = 'sin';
-  else if (!una && gInteres.value === 'sin' && metodoSeleccionado.value?.tasaMensual > 0) gInteres.value = 'tarjeta';
-});
 const conTarjeta = computed(() => metodoSeleccionado.value?.tipo === 'tarjeta_credito');
 watch(conTarjeta, (si) => {
   if (!si && !llenando) gEnDolares.value = false;
@@ -100,7 +94,7 @@ const dolaresGasto = () =>
 const valorCuota = computed(() => {
   const n = Number(gNumeroCuotas.value);
   const total = Number(gMonto.value);
-  return n >= 1 && total > 0 ? Math.floor(total / n) : null;
+  return n >= 2 && total > 0 ? Math.floor(total / n) : null;
 });
 
 // Compra manual con cuotas pagadas a mano: solo se guardan descripción, categoría, cuenta y obligatoria.
@@ -428,7 +422,7 @@ const titulo = computed(() => {
           v-model="gNumeroCuotas"
           type="number"
           :label="gEnCurso ? 'Total de cuotas de la compra' : 'Número de cuotas'"
-          hint="1 si la pagas completa con el extracto de la tarjeta."
+          hint="Desde 2. Si la pagas completa con el extracto, regístrala como gasto normal con la tarjeta."
           required
         />
         <FormField
@@ -460,15 +454,12 @@ const titulo = computed(() => {
           <div>
             <label class="label" for="g-interes">Interés</label>
             <select id="g-interes" v-model="gInteres" class="field">
-              <option v-if="metodoSeleccionado?.tasaMensual > 0 && !gUnaCuota" value="tarjeta">
+              <option v-if="metodoSeleccionado?.tasaMensual > 0" value="tarjeta">
                 El de la tarjeta ({{ formatTasa(metodoSeleccionado.tasaMensual) }})
               </option>
               <option value="sin">Sin interés</option>
               <option value="otra">Otra tasa</option>
             </select>
-            <p v-if="gUnaCuota && gInteres === 'sin'" class="mt-1 text-xs text-ink-tertiary">
-              A 1 cuota la tarjeta no cobra interés: se paga completa con el extracto.
-            </p>
           </div>
           <template v-if="gInteres === 'otra'">
             <FormField v-model="gTasa" type="number" step="0.01" label="Tasa mensual (%)" required />
