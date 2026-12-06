@@ -3,6 +3,7 @@ import { guardarMetodoPagoSchema, pagoTarjetaSchema, saldoInicialSchema } from '
 import {
   registrarPagoTarjeta,
   listarMetodosPago,
+  saldoSinCuenta,
   crearMetodoPago,
   actualizarMetodoPago,
   eliminarMetodoPago,
@@ -12,8 +13,8 @@ import { obtenerTrm } from '../../utils/dolares.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 
 export const getMetodosPago = asyncHandler(async (req, res) => {
-  const metodos = await listarMetodosPago(req.usuario);
-  res.json({ metodos });
+  const [metodos, sinCuenta] = await Promise.all([listarMetodosPago(req.usuario), saldoSinCuenta(req.usuario)]);
+  res.json({ metodos, sinCuenta });
 });
 
 export const postMetodoPago = asyncHandler(async (req, res) => {

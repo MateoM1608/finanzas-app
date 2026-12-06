@@ -141,7 +141,7 @@ async function verMovimientosDelCiclo(c) {
             <div class="mt-2 h-[30px] w-40 animate-pulse rounded-full bg-surface-sunken" />
           </template>
           <template v-else>
-            <p class="text-[2.6rem] font-extrabold leading-tight tracking-[-0.035em] sm:text-[3.25rem]">{{ resumen ? cifra(resumen.disponible) : '—' }}</p>
+            <router-link :to="{ name: 'tarjetas' }" class="text-[2.6rem] font-extrabold leading-tight tracking-[-0.035em] sm:text-[3.25rem]" aria-label="Ver el Disponible por cuenta">{{ resumen ? cifra(resumen.disponible) : '—' }}</router-link>
             <button
               v-if="resumen"
               type="button"

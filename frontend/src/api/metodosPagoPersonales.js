@@ -4,6 +4,11 @@ export function listarMetodosPago() {
   return api.get('/api/metodos-pago-personales').then((r) => r.data.metodos);
 }
 
+/** Las cuentas con su saldo y lo registrado sin cuenta: { metodos, sinCuenta }. */
+export function listarCuentasYSinCuenta() {
+  return api.get('/api/metodos-pago-personales').then((r) => r.data);
+}
+
 export function crearMetodoPago(payload) {
   return api.post('/api/metodos-pago-personales', payload).then((r) => r.data.metodo);
 }

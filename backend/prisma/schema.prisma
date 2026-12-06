@@ -237,6 +237,10 @@ model MetodoPagoPersonal {
   nombre         String
   tipo           TipoMetodoPago @default(otro)
   ultimos4       String?        @map("ultimos_4")
+  // Banco o entidad (bancolombia, nequi, bbva…, u "otra") y franquicia
+  // (visa, mastercard, amex, diners): solo para mostrar su logo.
+  entidad        String?
+  franquicia     String?
   diaCorte       Int?           @map("dia_corte")
   diaPago        Int?           @map("dia_pago")
   cupo           Int?

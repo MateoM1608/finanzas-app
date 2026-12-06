@@ -3,6 +3,9 @@ import { reactive, computed } from 'vue';
 import FormField from '../FormField.vue';
 import CamposDolares from './CamposDolares.vue';
 import { TIPOS_METODO, hoyISO, aCentavos } from '../../utils/format.js';
+import { ENTIDADES, FRANQUICIAS } from '../../utils/entidades.js';
+import LogoEntidad from '../metodos/LogoEntidad.vue';
+import LogoFranquicia from '../metodos/LogoFranquicia.vue';
 
 /**
  * Formulario de un método de pago personal. Para tarjeta de crédito y
@@ -27,6 +30,8 @@ const form = reactive({
   nombre: props.inicial?.nombre ?? '',
   tipo: props.inicial?.tipo ?? 'debito',
   ultimos4: props.inicial?.ultimos4 ?? '',
+  entidad: props.inicial?.entidad ?? null,
+  franquicia: props.inicial?.franquicia ?? null,
   diaCorte: props.inicial?.diaCorte ?? '',
   diaPago: props.inicial?.diaPago ?? '',
   cupo: props.inicial?.cupo ?? '',
@@ -42,6 +47,15 @@ const form = reactive({
 const esTarjeta = computed(() => form.tipo === 'tarjeta_credito');
 const esCredito = computed(() => esTarjeta.value || form.tipo === 'credito_almacen');
 const llevaUltimos4 = computed(() => esTarjeta.value || form.tipo === 'debito');
+// El efectivo no tiene banco; la franquicia solo va en tarjetas (crédito o débito).
+const llevaEntidad = computed(() => form.tipo !== 'efectivo');
+const llevaFranquicia = computed(() => esTarjeta.value || form.tipo === 'debito');
+// Al elegir un banco sin nombre escrito, se sugiere el nombre.
+function elegirEntidad(id) {
+  form.entidad = form.entidad === id ? null : id;
+  const e = ENTIDADES.find((x) => x.id === form.entidad);
+  if (e && e.id !== 'otra' && !form.nombre.trim()) form.nombre = e.nombre;
+}
 const ultimos4Valido = computed(() => !form.ultimos4 || /^\d{4}$/.test(form.ultimos4));
 // Un crédito de almacén no lleva saldo inicial: lo que se debe va como compra a cuotas en curso.
 const llevaSaldoInicial = computed(() => form.tipo !== 'credito_almacen');
@@ -60,6 +74,8 @@ function onSubmit() {
     nombre: form.nombre,
     tipo: form.tipo,
     ultimos4: llevaUltimos4.value ? form.ultimos4 || null : null,
+    entidad: llevaEntidad.value ? form.entidad : null,
+    franquicia: llevaFranquicia.value ? form.franquicia : null,
     diaCorte: esTarjeta.value ? numeroONull(form.diaCorte) : null,
     diaPago: esCredito.value ? numeroONull(form.diaPago) : null,
     cupo: esCredito.value ? numeroONull(form.cupo) : null,
@@ -79,13 +95,60 @@ function onSubmit() {
 
 <template>
   <form class="grid grid-cols-1 gap-4 sm:grid-cols-2" @submit.prevent="onSubmit">
-    <FormField v-model="form.nombre" label="Nombre" required placeholder="Visa Bancolombia, Nequi…" />
-    <div>
-      <label class="label" :for="`${idBase}-tipo`">Tipo</label>
-      <select :id="`${idBase}-tipo`" v-model="form.tipo" class="field">
-        <option v-for="t in TIPOS_METODO" :key="t.valor" :value="t.valor">{{ t.label }}</option>
-      </select>
-    </div>
+    <fieldset class="sm:col-span-2">
+      <legend class="label">Tipo</legend>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          v-for="t in TIPOS_METODO"
+          :key="t.valor"
+          type="button"
+          class="chip"
+          :class="{ 'chip-active': form.tipo === t.valor }"
+          :aria-pressed="form.tipo === t.valor"
+          @click="form.tipo = t.valor"
+        >
+          {{ t.label }}
+        </button>
+      </div>
+    </fieldset>
+
+    <fieldset v-if="llevaEntidad" class="sm:col-span-2">
+      <legend class="label">Banco o entidad <span class="font-normal text-ink-tertiary">(para su logo)</span></legend>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          v-for="e in ENTIDADES"
+          :key="e.id"
+          type="button"
+          class="flex items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-[13px] font-semibold transition-colors"
+          :class="form.entidad === e.id ? 'border-accent bg-accent/10 text-accent' : 'border-border bg-surface text-ink-secondary hover:text-ink-primary'"
+          :aria-pressed="form.entidad === e.id"
+          @click="elegirEntidad(e.id)"
+        >
+          <LogoEntidad :entidad="e.id === 'otra' ? null : e.id" :nombre="e.id === 'otra' ? '+' : e.nombre" :tamano="24" />
+          {{ e.nombre }}
+        </button>
+      </div>
+    </fieldset>
+
+    <fieldset v-if="llevaFranquicia" class="sm:col-span-2">
+      <legend class="label">Franquicia</legend>
+      <div class="grid grid-cols-4 gap-2">
+        <button
+          v-for="f in FRANQUICIAS"
+          :key="f.id"
+          type="button"
+          class="flex flex-col items-center gap-1.5 rounded-2xl border px-1 py-2.5 text-xs font-semibold transition-colors"
+          :class="form.franquicia === f.id ? 'border-accent bg-accent/10 text-accent' : 'border-border bg-surface text-ink-secondary hover:text-ink-primary'"
+          :aria-pressed="form.franquicia === f.id"
+          @click="form.franquicia = form.franquicia === f.id ? null : f.id"
+        >
+          <span class="grid h-7 place-items-center rounded bg-white px-1.5"><LogoFranquicia :franquicia="f.id" :alto="16" /></span>
+          {{ f.nombre }}
+        </button>
+      </div>
+    </fieldset>
+
+    <FormField v-model="form.nombre" label="Nombre" required placeholder="Visa Oro, Nequi…" />
 
     <FormField
       v-if="llevaUltimos4"

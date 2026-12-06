@@ -221,15 +221,38 @@ const publico = (s) => (s ? { monto: s.monto, fecha: s.fecha, montoUsd: s.montoU
  * las dos partes). `trmDeuda` es la tasa usada (null si no hubo).
  * `proximoPago` y `pagoAtrasado`: ver calcularPagosTarjetas.
  */
+/**
+ * Lo que entró y salió sin cuenta asignada (caja): la suma de los saldos de
+ * las cuentas más esto es el Disponible. Tarjetas y cuentas lo muestra
+ * aparte para que cuadre.
+ */
+export async function saldoSinCuenta(usuarioActual) {
+  const usuarioId = usuarioActual.id;
+  const [entro, salio] = await Promise.all([
+    prisma.ingresoPersonal.aggregate({ where: { usuarioId, estado: 'recibido', metodoPagoId: null }, _sum: { monto: true } }),
+    prisma.gastoPersonal.aggregate({ where: { usuarioId, estado: 'pagado', metodoPagoId: null }, _sum: { monto: true } }),
+  ]);
+  return (entro._sum.monto ?? 0) - (salio._sum.monto ?? 0);
+}
+
 export async function listarMetodosPago(usuarioActual) {
   const usuarioId = usuarioActual.id;
-  const [metodos, pagos, iniciales] = await Promise.all([
+  const [metodos, pagos, iniciales, entradas, salidas] = await Promise.all([
     prisma.metodoPagoPersonal.findMany({ where: { usuarioId }, orderBy: { nombre: 'asc' } }),
     calcularPagosTarjetas(usuarioId),
     saldosIniciales(usuarioId),
+    // Saldo de cada cuenta (caja): lo que entró menos lo que salió por ella.
+    // La suma de las cuentas (más lo registrado sin cuenta) es el Disponible.
+    prisma.ingresoPersonal.groupBy({ by: ['metodoPagoId'], where: { usuarioId, estado: 'recibido' }, _sum: { monto: true } }),
+    prisma.gastoPersonal.groupBy({ by: ['metodoPagoId'], where: { usuarioId, estado: 'pagado' }, _sum: { monto: true } }),
   ]);
+  const sumaDe = (filas) => new Map(filas.map((f) => [f.metodoPagoId, f._sum.monto ?? 0]));
+  const entro = sumaDe(entradas);
+  const salio = sumaDe(salidas);
   return metodos.map((m) => {
-    if (m.tipo !== 'tarjeta_credito') return { ...m, saldoInicial: publico(iniciales.get(m.id)) };
+    if (m.tipo !== 'tarjeta_credito') {
+      return { ...m, saldoInicial: publico(iniciales.get(m.id)), saldo: (entro.get(m.id) ?? 0) - (salio.get(m.id) ?? 0) };
+    }
     const p = pagos.get(m.id);
     const d = p?.detalle ?? { pesos: 0, usd: 0 };
     const deuda = p?.deuda ?? 0;
@@ -344,6 +367,9 @@ function datosMetodo(data, actual = {}) {
     nombre: data.nombre ?? actual.nombre,
     tipo,
     ultimos4: tipo === 'tarjeta_credito' || tipo === 'debito' ? valor('ultimos4') : null,
+    // El efectivo no tiene banco; la franquicia solo va en tarjetas (crédito o débito).
+    entidad: tipo === 'efectivo' ? null : valor('entidad'),
+    franquicia: tipo === 'tarjeta_credito' || tipo === 'debito' ? valor('franquicia') : null,
     diaCorte: tipo === 'tarjeta_credito' ? valor('diaCorte') : null,
     diaPago: esCredito ? valor('diaPago') : null,
     cupo: esCredito ? valor('cupo') : null,

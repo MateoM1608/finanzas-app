@@ -1,4 +1,5 @@
 <script setup>
+import { useRouter } from 'vue-router';
 import { confirmar } from '../../composables/useConfirm.js';
 import { ref, reactive, computed, onMounted } from 'vue';
 import {
@@ -49,7 +50,7 @@ import AppIcon from '../AppIcon.vue';
 
 const TABS = [
   { key: 'ciclo', label: 'Ciclo personal' },
-  { key: 'metodos', label: 'Métodos de pago' },
+  { key: 'metodos', label: 'Cuentas y tarjetas ›' },
   { key: 'categorias', label: 'Categorías' },
   { key: 'gastosFijos', label: 'Gastos fijos' },
   { key: 'ingresosFijos', label: 'Ingresos fijos' },
@@ -57,7 +58,10 @@ const TABS = [
   { key: 'limites', label: 'Límites' },
 ];
 const props = defineProps({ tabInicial: { type: String, default: 'ciclo' } });
-const tabActiva = ref(props.tabInicial);
+// Las cuentas y tarjetas se crean y editan en Tarjetas y cuentas (entrega 3).
+const router = useRouter();
+if (props.tabInicial === 'metodos') router.replace({ name: 'tarjetas' });
+const tabActiva = ref(props.tabInicial === 'metodos' ? 'ciclo' : props.tabInicial);
 
 const loading = ref(true);
 const error = ref('');
@@ -741,7 +745,7 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
           class="tab"
           :class="{ 'tab-active': tabActiva === tab.key }"
           :aria-selected="tabActiva === tab.key"
-          @click="tabActiva = tab.key"
+          @click="tab.key === 'metodos' ? router.push({ name: 'tarjetas' }) : (tabActiva = tab.key)"
         >
           {{ tab.label }}
         </button>
@@ -779,112 +783,6 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
       </div>
 
       <!-- Métodos de pago -->
-      <div v-else-if="tabActiva === 'metodos'" class="space-y-5">
-        <div class="panel-sunken p-4">
-          <p class="mb-3 text-[13px] font-medium text-ink-secondary">Nuevo método de pago</p>
-          <MetodoPagoForm
-            :key="formMetodoKey"
-            id-base="metodo-nuevo"
-            :guardando="creandoMetodo"
-            texto-guardar="Agregar"
-            @guardar="onCrearMetodo"
-          />
-        </div>
-
-        <p v-if="!metodos.length" class="empty">No hay métodos de pago todavía.</p>
-        <ul v-else class="list">
-          <li
-            v-for="m in metodos"
-            :key="m.id"
-            :class="editandoMetodoId === m.id || pagandoTarjetaId === m.id ? 'py-3' : 'list-row'"
-          >
-            <!-- Registrar pago de una tarjeta de crédito -->
-            <form
-              v-if="pagandoTarjetaId === m.id"
-              class="panel-sunken grid grid-cols-1 gap-4 p-4 sm:grid-cols-3"
-              @submit.prevent="onRegistrarPagoTarjeta(m)"
-            >
-              <p class="sm:col-span-3 text-[13px] font-medium text-ink-secondary">
-                Pago de {{ m.nombre }} · deuda {{ formatCurrency(m.deuda ?? 0) }}
-              </p>
-              <FormField v-model="pagoTarjeta.monto" type="number" label="Valor pagado (COP)" required />
-              <FormField v-model="pagoTarjeta.fecha" type="date" label="Fecha" required />
-              <div>
-                <label class="label" :for="`pago-${m.id}-desde`">Desde</label>
-                <select :id="`pago-${m.id}-desde`" v-model="pagoTarjeta.desdeId" class="field">
-                  <option value="">Sin definir</option>
-                  <option v-for="d in metodos.filter((x) => x.tipo !== 'tarjeta_credito')" :key="d.id" :value="d.id">
-                    {{ d.nombre }}
-                  </option>
-                </select>
-              </div>
-              <p class="sm:col-span-3 text-[13px] text-ink-tertiary">
-                El pago baja tu Disponible y la deuda de la tarjeta. Las compras ya contaron como gasto al hacerlas.
-              </p>
-              <div class="flex justify-end gap-2 sm:col-span-3">
-                <button type="button" class="btn-ghost btn-sm" @click="pagandoTarjetaId = null">Cancelar</button>
-                <button type="submit" class="btn-primary btn-sm" :disabled="guardandoPagoTarjeta">
-                  {{ guardandoPagoTarjeta ? 'Guardando…' : 'Registrar pago' }}
-                </button>
-              </div>
-            </form>
-            <div v-else-if="editandoMetodoId === m.id" class="panel-sunken p-4">
-              <MetodoPagoForm
-                :id-base="`metodo-${m.id}`"
-                :inicial="m"
-                :guardando="guardandoId === m.id"
-                @guardar="onGuardarEditarMetodo(m, $event)"
-                @cancelar="editandoMetodoId = null"
-              />
-            </div>
-            <template v-else>
-              <div class="flex min-w-0 items-center gap-3">
-                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-sunken text-ink-secondary">
-                  <AppIcon name="wallet" class="h-4 w-4" />
-                </span>
-                <span class="min-w-0">
-                  <span class="block truncate text-sm font-medium text-ink-primary">{{ m.nombre }}</span>
-                  <span class="block truncate text-[13px] text-ink-tertiary">{{ describirMetodo(m) }}</span>
-                  <span v-if="m.tipo === 'tarjeta_credito'" class="block text-[13px] text-ink-secondary">
-                    Deuda: <span class="font-semibold" :class="m.deuda > 0 ? 'text-warning' : ''">{{ formatCurrency(m.deudaPesos ?? m.deuda ?? 0) }}</span>
-                    <template v-if="m.deudaUsd"> + <span class="font-semibold text-warning">{{ formatUsd(m.deudaUsd) }}</span></template>
-                  </span>
-                  <span v-if="m.saldoInicial" class="block text-[13px] text-ink-tertiary">
-                    {{ m.tipo === 'tarjeta_credito' ? 'Deuda inicial' : 'Saldo inicial' }}:
-                    <template v-if="m.saldoInicial.monto">{{ formatCurrency(m.saldoInicial.monto) }}</template>
-                    <template v-if="m.saldoInicial.monto && m.saldoInicial.montoUsd"> + </template>
-                    <template v-if="m.saldoInicial.montoUsd">{{ formatUsd(m.saldoInicial.montoUsd) }}</template>
-                    · {{ formatDate(m.saldoInicial.fecha) }}
-                  </span>
-                </span>
-              </div>
-              <div class="flex shrink-0 items-center gap-1">
-                <button
-                  v-if="m.tipo === 'tarjeta_credito'"
-                  type="button"
-                  class="btn-secondary btn-sm"
-                  @click="abrirPagoTarjeta(m)"
-                >
-                  Registrar pago
-                </button>
-                <button class="btn-icon" :aria-label="`Editar ${m.nombre}`" @click="editandoMetodoId = m.id">
-                  <AppIcon name="edit" class="h-4 w-4" />
-                </button>
-                <button
-                  class="btn-icon hover:text-negative hover:bg-negative/10"
-                  :aria-label="`Eliminar ${m.nombre}`"
-                  :disabled="eliminandoId === m.id"
-                  @click="onEliminarMetodo(m)"
-                >
-                  <AppIcon name="trash" class="h-4 w-4" />
-                </button>
-              </div>
-            </template>
-          </li>
-        </ul>
-      </div>
-
-      <!-- Categorías -->
       <div v-else-if="tabActiva === 'categorias'" class="space-y-5">
         <form class="panel-sunken p-4 grid grid-cols-1 sm:grid-cols-2 gap-4" @submit.prevent="onCrearCategoria">
           <FormField v-model="nuevaCategoriaNombre" label="Nueva categoría" placeholder="Ocio, Sueldo…" required />

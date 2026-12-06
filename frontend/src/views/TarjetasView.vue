@@ -1,7 +1,7 @@
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue';
+import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { listarMetodosPago, registrarPagoTarjeta } from '../api/metodosPagoPersonales.js';
+import { listarCuentasYSinCuenta, registrarPagoTarjeta, crearMetodoPago, actualizarMetodoPago, guardarSaldoInicial, eliminarMetodoPago } from '../api/metodosPagoPersonales.js';
 import { obtenerInformeMetodo } from '../api/informeMetodos.js';
 import { extractErrorMessage } from '../api/client.js';
 import { formatCurrency, formatDate, hoyISO, describirMetodo, formatUsd, formatTrm, aCentavos } from '../utils/format.js';
@@ -10,9 +10,19 @@ import AppIcon from '../components/AppIcon.vue';
 import AlertError from '../components/AlertError.vue';
 import FormField from '../components/FormField.vue';
 import ExtractosSection from '../components/tarjetas/ExtractosSection.vue';
+import AppModal from '../components/AppModal.vue';
+import MetodoPagoForm from '../components/personal/MetodoPagoForm.vue';
+import LogoEntidad from '../components/metodos/LogoEntidad.vue';
+import LogoFranquicia from '../components/metodos/LogoFranquicia.vue';
+import { entidadPorId } from '../utils/entidades.js';
+import { confirmar } from '../composables/useConfirm.js';
+import { useOcultarSaldos } from '../composables/useOcultarSaldos.js';
 
 /**
- * Tarjetas y cuentas: informe de cada método de pago (privado). Para una
+ * Tarjetas y cuentas (entrega 3): un carrusel con todas las cuentas y
+ * tarjetas, cada una con el logo de su banco y su franquicia, y una fila de
+ * logos para saltar a cualquiera. Debajo, el informe de la elegida (privado).
+ * Aquí también se crean y editan. Para una
  * tarjeta de crédito: deuda total (como el banco, con las cuotas que faltan),
  * lo que toca pagar en el próximo día de pago (o lo que quedó sin pagar),
  * movimientos del mes por día (cada compra a cuotas una vez, con su avance,
@@ -21,8 +31,16 @@ import ExtractosSection from '../components/tarjetas/ExtractosSection.vue';
  */
 const route = useRoute();
 const router = useRouter();
+// ?nuevo=1 abre "Nueva cuenta o tarjeta" (se lee antes de que la URL cambie al elegir una).
+const pidioNuevo = Boolean(route.query.nuevo);
 
 const metodos = ref([]);
+const sinCuenta = ref(0);
+async function cargarMetodos() {
+  const r = await listarCuentasYSinCuenta();
+  metodos.value = r.metodos;
+  sinCuenta.value = r.sinCuenta ?? 0;
+}
 const metodoId = ref('');
 const mes = ref(hoyISO().slice(0, 7));
 const informe = ref(null);
@@ -58,7 +76,7 @@ async function cargarInforme() {
 
 onMounted(async () => {
   try {
-    metodos.value = await listarMetodosPago();
+    await cargarMetodos();
     const pedido = route.query.metodo;
     metodoId.value =
       (pedido && metodos.value.some((m) => m.id === pedido) && pedido) ||
@@ -66,10 +84,13 @@ onMounted(async () => {
       metodos.value[0]?.id ||
       '';
     await cargarInforme();
+    if (pidioNuevo) formulario.value = { modo: 'nuevo' };
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {
     cargando.value = false;
+    await nextTick();
+    if (metodoId.value) irA(metodoId.value, false);
   }
 });
 
@@ -81,6 +102,92 @@ watch([metodoId, mes], () => {
   router.replace({ query: { metodo: metodoId.value } });
   cargarInforme();
 });
+
+// --- Carrusel ---
+const { oculto, cifra } = useOcultarSaldos();
+const ES_CREDITO = ['tarjeta_credito', 'credito_almacen'];
+// Primero las cuentas (donde está la plata), luego las tarjetas y créditos.
+const ordenados = computed(() => [...metodos.value].sort((a, b) => Number(ES_CREDITO.includes(a.tipo)) - Number(ES_CREDITO.includes(b.tipo))));
+const enCuentas = computed(() => metodos.value.filter((m) => !ES_CREDITO.includes(m.tipo)).reduce((s, m) => s + (m.saldo ?? 0), 0));
+const deudaTotal = computed(() => metodos.value.filter((m) => m.tipo === 'tarjeta_credito').reduce((s, m) => s + (m.deuda ?? 0), 0));
+const TIPO_TEXTO = { efectivo: 'Efectivo', debito: 'Cuenta', tarjeta_credito: 'Crédito', credito_almacen: 'Crédito de almacén', otro: 'Cuenta' };
+const carrusel = ref(null);
+// Solo un gesto del usuario (dedo, rueda, arrastre) cambia la elegida al
+// deslizar; el desplazamiento que hace la app al elegir una no cuenta.
+let deslizaUsuario = false;
+const marcarGesto = () => (deslizaUsuario = true);
+function irA(id, suave = true) {
+  metodoId.value = id;
+  deslizaUsuario = false;
+  const el = carrusel.value?.querySelector(`[data-metodo="${id}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', inline: 'center', block: 'nearest' });
+}
+// Al deslizar, la tarjeta que queda al centro pasa a ser la elegida.
+let esperaScroll = null;
+function alDeslizar() {
+  if (!deslizaUsuario) return;
+  clearTimeout(esperaScroll);
+  esperaScroll = setTimeout(() => {
+    const c = carrusel.value;
+    if (!c) return;
+    const centro = c.scrollLeft + c.clientWidth / 2;
+    let mejor = null;
+    for (const el of c.querySelectorAll('[data-metodo]')) {
+      const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - centro);
+      if (!mejor || d < mejor.d) mejor = { d, id: el.dataset.metodo };
+    }
+    if (mejor && mejor.id !== metodoId.value) metodoId.value = mejor.id;
+  }, 120);
+}
+
+// --- Crear y editar ---
+const formulario = ref(null); // { modo: 'nuevo' } | { modo: 'editar', metodo }
+const guardandoMetodo = ref(false);
+const errorForm = ref('');
+async function onGuardarMetodo({ saldoInicial, ...datos }) {
+  errorForm.value = '';
+  guardandoMetodo.value = true;
+  try {
+    if (formulario.value.modo === 'nuevo') {
+      const conSaldo = saldoInicial.monto > 0 || saldoInicial.montoUsd > 0;
+      const nuevo = await crearMetodoPago({ ...datos, ...(conSaldo ? { saldoInicial } : {}) });
+      await cargarMetodos();
+      formulario.value = null;
+      await nextTick();
+      irA(nuevo.id, false);
+    } else {
+      const metodoAntes = formulario.value.metodo;
+      await actualizarMetodoPago(metodoAntes.id, datos);
+      const antes = metodoAntes.saldoInicial;
+      const cambiaSaldo =
+        (antes?.monto ?? 0) !== saldoInicial.monto ||
+        (antes?.montoUsd ?? null) !== (saldoInicial.montoUsd ?? null) ||
+        (saldoInicial.montoUsd && antes?.trm !== saldoInicial.trm) ||
+        ((saldoInicial.monto > 0 || saldoInicial.montoUsd > 0) && antes?.fecha?.slice(0, 10) !== saldoInicial.fecha);
+      if (cambiaSaldo) await guardarSaldoInicial(metodoAntes.id, saldoInicial);
+      formulario.value = null;
+      await recargar();
+    }
+  } catch (e) {
+    errorForm.value = extractErrorMessage(e);
+  } finally {
+    guardandoMetodo.value = false;
+  }
+}
+async function onEliminarMetodo() {
+  const m = formulario.value?.metodo;
+  if (!m || !(await confirmar(`¿Eliminar "${m.nombre}"? Solo se puede si no tiene movimientos.`))) return;
+  errorForm.value = '';
+  try {
+    await eliminarMetodoPago(m.id);
+    formulario.value = null;
+    await cargarMetodos();
+    metodoId.value = ordenados.value[0]?.id ?? '';
+  } catch (e) {
+    errorForm.value = extractErrorMessage(e);
+  }
+}
 
 const ETIQUETA_ORIGEN = { pago_hogar: 'Hogar', liquidacion_hogar: 'Cuadre', pago_tarjeta: 'Pago de tarjeta', saldo_inicial: 'Punto de partida' };
 
@@ -164,7 +271,7 @@ const tasaPago = computed(() => {
 // Un ajuste de extracto puede crear o cambiar cargos: refresca deuda e informe.
 async function recargar() {
   try {
-    metodos.value = await listarMetodosPago();
+    await cargarMetodos();
     await cargarInforme();
   } catch (e) {
     error.value = extractErrorMessage(e);
@@ -182,7 +289,7 @@ async function onRegistrarPago() {
       ...(pago.moneda === 'usd' ? { montoUsd: aCentavos(pago.usd) } : {}),
     });
     pagando.value = false;
-    metodos.value = await listarMetodosPago();
+    await cargarMetodos();
     await cargarInforme();
   } catch (e) {
     error.value = extractErrorMessage(e);
@@ -193,32 +300,98 @@ async function onRegistrarPago() {
 </script>
 
 <template>
-  <AppLayout title="Tarjetas y cuentas" subtitle="Qué salió y entró por cada método de pago. Solo lo ves tú.">
-    <template #actions>
-      <router-link :to="{ name: 'patrimonio' }" class="btn-secondary">
-        <AppIcon name="chevronLeft" class="h-4 w-4" />
-        Patrimonio
-      </router-link>
-    </template>
+  <AppLayout title="Tarjetas y cuentas" sin-encabezado>
+    <div class="space-y-5">
+      <!-- Encabezado -->
+      <div class="flex items-center justify-between gap-3">
+        <router-link :to="{ name: 'personal' }" class="flex items-center gap-0.5 text-[15px] font-semibold text-accent">
+          <AppIcon name="chevronLeft" class="h-5 w-5" /> Personal
+        </router-link>
+        <button type="button" class="grid h-10 w-10 place-items-center rounded-full border border-border bg-surface text-accent" aria-label="Agregar cuenta o tarjeta" @click="formulario = { modo: 'nuevo' }">
+          <AppIcon name="plus" class="h-5 w-5" />
+        </button>
+      </div>
+      <div>
+        <h1 class="text-[1.6rem] font-extrabold tracking-tight text-ink-primary">Tarjetas y cuentas</h1>
+        <p class="mt-0.5 text-[13px] text-ink-tertiary">
+          Disponible <span class="font-bold text-ink-primary">{{ cifra(enCuentas + sinCuenta) }}</span>
+          <template v-if="deudaTotal"> · Debes en tarjetas <span class="font-bold text-ink-primary">{{ cifra(deudaTotal) }}</span></template>
+        </p>
+        <p v-if="sinCuenta" class="mt-0.5 text-xs text-ink-tertiary">
+          {{ cifra(Math.abs(sinCuenta)) }} {{ sinCuenta > 0 ? 'entraron' : 'salieron' }} sin cuenta asignada: ponles cuenta en Movimientos para que cada saldo cuadre.
+        </p>
+      </div>
 
-    <div class="space-y-6">
       <AlertError :message="error" />
 
-      <div v-if="cargando" class="card card-pad"><p class="empty">Cargando…</p></div>
+      <div v-if="cargando" class="h-[184px] animate-pulse rounded-[22px] bg-surface-sunken" aria-busy="true" />
 
-      <div v-else-if="!metodos.length" class="card card-pad empty flex flex-col items-center gap-2">
+      <div v-else-if="!metodos.length" class="card card-pad empty flex flex-col items-center gap-3">
         <AppIcon name="wallet" class="h-6 w-6" />
-        Aún no tienes métodos de pago. Créalos en Personal → Configuración → Métodos de pago.
+        Aún no tienes cuentas ni tarjetas.
+        <button type="button" class="btn-primary btn-sm" @click="formulario = { modo: 'nuevo' }">Agregar la primera</button>
       </div>
 
       <template v-else>
-        <!-- Selector de método -->
-        <div class="min-w-0">
-          <label class="label" for="informe-metodo">Método de pago</label>
-          <select id="informe-metodo" v-model="metodoId" class="field !w-auto min-w-[14rem]">
-            <option v-for="m in metodos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
-          </select>
-          <p v-if="metodo" class="mt-1 text-[13px] text-ink-tertiary">{{ describirMetodo(metodo) }}</p>
+        <!-- Carrusel -->
+        <div
+          ref="carrusel"
+          class="no-scrollbar -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-[calc(50%-150px)] pb-2 pt-1 sm:mx-0"
+          role="listbox"
+          aria-label="Cuentas y tarjetas"
+          @scroll="alDeslizar"
+          @touchstart.passive="marcarGesto"
+          @pointerdown="marcarGesto"
+          @wheel.passive="marcarGesto"
+        >
+          <button
+            v-for="m in ordenados"
+            :key="m.id"
+            type="button"
+            role="option"
+            :data-metodo="m.id"
+            :aria-selected="m.id === metodoId"
+            class="relative flex h-[184px] w-[300px] shrink-0 snap-center flex-col justify-between overflow-hidden rounded-[22px] p-[18px] text-left transition-transform duration-200"
+            :class="[ES_CREDITO.includes(m.tipo) ? 'scope-brand' : 'border border-border-strong bg-surface', m.id === metodoId ? '' : 'scale-[0.96]']"
+            @click="irA(m.id)"
+          >
+            <span class="pointer-events-none absolute -right-20 -top-20 h-[190px] w-[190px] rounded-full" :class="ES_CREDITO.includes(m.tipo) ? 'bg-surface' : 'bg-surface-sunken'" aria-hidden="true" />
+            <span class="relative flex items-center justify-between gap-2">
+              <span class="flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-3" :class="ES_CREDITO.includes(m.tipo) ? 'bg-[#F6EFE3] text-[#0E2418]' : 'bg-surface-sunken text-ink-primary'">
+                <LogoEntidad :entidad="m.entidad" :nombre="m.nombre" :tipo="m.tipo" :tamano="24" />
+                <span class="truncate text-xs font-bold">{{ entidadPorId(m.entidad)?.nombre ?? m.nombre }}</span>
+              </span>
+              <span class="text-xs font-semibold text-ink-tertiary">{{ TIPO_TEXTO[m.tipo] }}</span>
+            </span>
+            <span class="relative">
+              <span class="block truncate text-xs font-semibold text-ink-tertiary">{{ m.nombre }} · {{ ES_CREDITO.includes(m.tipo) ? 'Deuda' : 'Saldo' }}</span>
+              <span class="block text-[1.65rem] font-extrabold leading-tight tracking-tight text-ink-primary">{{ cifra(ES_CREDITO.includes(m.tipo) ? (m.deudaPesos ?? m.deuda ?? 0) : (m.saldo ?? 0)) }}</span>
+            </span>
+            <span class="relative flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2.5 text-xs font-semibold text-ink-tertiary">
+                <span v-if="m.ultimos4">•••• {{ m.ultimos4 }}</span>
+                <span v-if="m.deudaUsd" class="text-positive">+ {{ oculto ? '••••' : formatUsd(m.deudaUsd) }}</span>
+              </span>
+              <LogoFranquicia :franquicia="m.franquicia" :claro="ES_CREDITO.includes(m.tipo)" :alto="18" />
+            </span>
+          </button>
+        </div>
+
+        <!-- Fila de logos -->
+        <div class="no-scrollbar -mx-3 flex gap-3 overflow-x-auto px-3 sm:mx-0 sm:justify-center sm:px-0" aria-label="Ir a una cuenta">
+          <button v-for="m in ordenados" :key="m.id" type="button" class="flex w-[56px] shrink-0 flex-col items-center gap-1" :aria-current="m.id === metodoId" @click="irA(m.id)">
+            <span class="relative grid h-12 w-12 place-items-center rounded-2xl bg-surface" :class="m.id === metodoId ? 'ring-2 ring-accent' : 'ring-1 ring-border'">
+              <LogoEntidad :entidad="m.entidad" :nombre="m.nombre" :tipo="m.tipo" :tamano="36" />
+              <span v-if="m.franquicia" class="absolute -bottom-1 -right-1 grid h-[14px] place-items-center rounded bg-white px-0.5 ring-1 ring-border">
+                <LogoFranquicia :franquicia="m.franquicia" :alto="8" />
+              </span>
+            </span>
+            <span class="w-full truncate text-center text-[11px]" :class="m.id === metodoId ? 'font-bold text-accent' : 'font-semibold text-ink-tertiary'">{{ m.nombre }}</span>
+          </button>
+          <button type="button" class="flex w-[56px] shrink-0 flex-col items-center gap-1" @click="formulario = { modo: 'nuevo' }">
+            <span class="grid h-12 w-12 place-items-center rounded-2xl border border-dashed border-border-strong text-accent"><AppIcon name="plus" class="h-5 w-5" /></span>
+            <span class="text-[11px] font-semibold text-ink-tertiary">Agregar</span>
+          </button>
         </div>
 
         <!-- Extractos: aparte, se abren con su botón -->
@@ -230,118 +403,69 @@ async function onRegistrarPago() {
           <ExtractosSection :metodo="metodo" @cambio="recargar" />
         </template>
 
-        <template v-else-if="informe">
-          <!-- Tarjeta: deuda, lo que toca pagar y acciones -->
-          <section v-if="esTarjeta" class="card card-pad relative overflow-hidden">
-            <div class="pointer-events-none absolute inset-x-0 top-0 h-1 bg-warning" aria-hidden="true" />
-            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <div>
-                <p class="stat-label">Deuda total</p>
-                <p class="stat-value-lg" :class="informe.tarjeta.deuda > 0 ? 'text-warning' : 'text-ink-primary'">
-                  {{ formatCurrency(deudaUsd ? deudaPesos : informe.tarjeta.deuda) }}
-                </p>
-                <template v-if="deudaUsd">
-                  <p class="mt-1 text-lg font-bold text-warning">+ {{ formatUsd(deudaUsd) }}</p>
-                  <p class="mt-1 text-xs text-ink-tertiary">
-                    En total ≈ {{ formatCurrency(informe.tarjeta.deuda) }}
-                    <template v-if="metodo?.trmDeuda">(dólares a la TRM de hoy, {{ formatTrm(metodo.trmDeuda) }})</template>
-                  </p>
-                </template>
-                <p class="mt-1 text-xs text-ink-tertiary">Como en el banco: incluye las cuotas que faltan de tus compras a cuotas.</p>
-                <p v-if="metodo?.cupo" class="mt-1 text-xs text-ink-secondary">
-                  Cupo disponible:
-                  <span class="font-semibold" :class="metodo.cupoDisponible < 0 ? 'text-negative' : ''">{{ formatCurrency(metodo.cupoDisponible) }}</span>
-                  de {{ formatCurrency(metodo.cupo) }}
-                </p>
-              </div>
-              <div class="space-y-3">
-                <div v-if="informe.tarjeta.atrasado" class="rounded-xl border border-negative/30 bg-negative/5 px-4 py-3">
-                  <p class="text-sm font-semibold text-negative">Sin pagar desde el {{ formatDate(informe.tarjeta.atrasado.fecha) }}</p>
-                  <p class="text-xs text-ink-secondary">Debías {{ formatCurrency(informe.tarjeta.atrasado.monto) }} a esa fecha y no has registrado el pago.</p>
-                </div>
-                <div v-if="informe.tarjeta.proximoPago" class="panel-sunken px-4 py-3">
-                  <p class="stat-label">Para pagar el {{ formatDate(informe.tarjeta.proximoPago.fecha) }}</p>
-                  <p class="text-xl font-bold text-ink-primary">{{ formatCurrency(informe.tarjeta.proximoPago.monto) }}</p>
-                  <p class="text-xs text-ink-tertiary">
-                    <template v-if="informe.tarjeta.proximoPago.registrado">Ya registraste un pago para esta fecha.</template>
-                    <template v-else>Como el extracto: las compras hasta el corte y la cuota del mes de cada compra a cuotas.</template>
-                  </p>
-                </div>
-                <p v-else class="text-xs text-ink-tertiary">Ponle día de pago a la tarjeta (Configuración personal → Métodos de pago) para saber cuánto pagar cada mes.</p>
-                <div class="flex flex-wrap gap-2">
-                  <button type="button" class="btn-primary btn-sm" @click="abrirPago">Registrar pago</button>
-                  <button type="button" class="btn-secondary btn-sm" @click="vista = 'extractos'">
-                    <AppIcon name="receipt" class="h-4 w-4" />
-                    Extractos
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <!-- Registrar pago -->
-          <form v-if="pagando" class="card card-pad grid grid-cols-1 gap-4 sm:grid-cols-3" @submit.prevent="onRegistrarPago">
-            <p class="sm:col-span-3 section-title">Pago de {{ metodo?.nombre }}</p>
-            <div v-if="deudaUsd || pago.moneda === 'usd'" class="sm:col-span-3">
-              <span class="label">Qué parte pagas</span>
-              <div class="tabs" role="radiogroup" aria-label="Parte de la deuda que pagas">
-                <button
-                  v-for="op in [{ id: 'pesos', label: 'Parte en pesos' }, { id: 'usd', label: 'Parte en dólares' }]"
-                  :key="op.id"
-                  type="button"
-                  role="radio"
-                  class="tab"
-                  :class="{ 'tab-active': pago.moneda === op.id }"
-                  :aria-checked="pago.moneda === op.id"
-                  @click="pago.moneda = op.id"
-                >
-                  {{ op.label }}
-                </button>
-              </div>
-            </div>
-            <FormField
-              v-if="pago.moneda === 'usd'"
-              v-model="pago.usd"
-              type="number"
-              step="0.01"
-              label="Dólares que pagas (US$)"
-              required
-              :hint="deudaUsd ? `Debes ${formatUsd(deudaUsd)}.` : ''"
-            />
-            <FormField
-              v-model="pago.monto"
-              type="number"
-              :label="pago.moneda === 'usd' ? 'Lo que te costó en pesos (COP)' : 'Valor pagado (COP)'"
-              required
-              :hint="tasaPago ? `Tasa: ${formatTrm(tasaPago)} pesos por dólar.` : ''"
-            />
-            <FormField v-model="pago.fecha" type="date" label="Fecha" required />
-            <div>
-              <label class="label" for="pago-desde">Desde</label>
-              <select id="pago-desde" v-model="pago.desdeId" class="field">
-                <option value="">Sin definir</option>
-                <option v-for="d in cuentasOrigen" :key="d.id" :value="d.id">{{ d.nombre }}</option>
-              </select>
-            </div>
-            <div class="flex justify-end gap-2 sm:col-span-3">
-              <button type="button" class="btn-ghost" @click="pagando = false">Cancelar</button>
-              <button type="submit" class="btn-primary" :disabled="guardandoPago || (pago.moneda === 'usd' && !aCentavos(pago.usd))">
-                {{ guardandoPago ? 'Guardando…' : 'Registrar pago' }}
-              </button>
-            </div>
-          </form>
-
-          <!-- Cuenta: lo que salió y entró en el mes -->
-          <div v-if="!esTarjeta" class="grid grid-cols-2 gap-3 sm:gap-4">
-            <section class="card card-pad">
-              <p class="stat-label">Salió en <span class="capitalize">{{ nombreMes(mes) }}</span></p>
-              <p class="stat-value text-ink-primary">{{ formatCurrency(informe.mes.totalGastos) }}</p>
+        <template v-else-if="informe && metodo">
+          <!-- Tarjeta: lo que toca pagar, cupo y acciones -->
+          <template v-if="esTarjeta">
+            <section v-if="informe.tarjeta.atrasado" class="rounded-2xl border border-negative/25 bg-negative/[0.07] px-4 py-3">
+              <p class="text-sm font-bold text-negative">Sin pagar desde el {{ formatDate(informe.tarjeta.atrasado.fecha) }}</p>
+              <p class="text-xs text-ink-secondary">Debías {{ formatCurrency(informe.tarjeta.atrasado.monto) }} a esa fecha y no has registrado el pago.</p>
             </section>
             <section class="card card-pad">
-              <p class="stat-label">Entró en <span class="capitalize">{{ nombreMes(mes) }}</span></p>
-              <p class="stat-value text-positive">{{ formatCurrency(informe.mes.totalIngresos) }}</p>
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <template v-if="informe.tarjeta.proximoPago">
+                    <p class="text-xs font-semibold text-ink-tertiary">Para pagar el {{ formatDate(informe.tarjeta.proximoPago.fecha) }}</p>
+                    <p class="text-2xl font-extrabold tracking-tight text-ink-primary">{{ cifra(informe.tarjeta.proximoPago.monto) }}</p>
+                    <p class="text-xs text-ink-tertiary">
+                      <template v-if="informe.tarjeta.proximoPago.registrado">Ya registraste un pago para esta fecha.</template>
+                      <template v-else>Como el extracto: lo comprado hasta el corte y la cuota del mes.</template>
+                    </p>
+                  </template>
+                  <template v-else>
+                    <p class="text-xs font-semibold text-ink-tertiary">Deuda total</p>
+                    <p class="text-2xl font-extrabold tracking-tight text-ink-primary">{{ cifra(deudaUsd ? deudaPesos : informe.tarjeta.deuda) }}</p>
+                    <p class="text-xs text-ink-tertiary">Ponle día de pago (Editar) para saber cuánto pagar cada mes.</p>
+                  </template>
+                </div>
+                <button type="button" class="btn-primary shrink-0" @click="abrirPago">Pagar</button>
+              </div>
+            </section>
+            <section v-if="metodo.cupo" class="card card-pad">
+              <div class="flex justify-between gap-3 text-[13px]">
+                <span class="font-semibold text-ink-secondary">Cupo usado</span>
+                <span class="font-bold text-ink-primary">{{ cifra(metodo.deuda ?? 0) }} de {{ cifra(metodo.cupo) }}</span>
+              </div>
+              <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-sunken">
+                <div class="h-full rounded-full" :class="metodo.cupoDisponible < 0 ? 'bg-negative' : 'bg-accent'" :style="{ width: `${Math.min(100, Math.max(2, ((metodo.deuda ?? 0) / metodo.cupo) * 100))}%` }" />
+              </div>
+              <div class="mt-1.5 flex justify-between gap-3 text-xs text-ink-tertiary">
+                <span :class="{ 'font-semibold text-negative': metodo.cupoDisponible < 0 }">{{ metodo.cupoDisponible < 0 ? `Te pasaste ${cifra(-metodo.cupoDisponible)}` : `Te quedan ${cifra(metodo.cupoDisponible)}` }}</span>
+                <span v-if="metodo.diaCorte || metodo.diaPago">Corte {{ metodo.diaCorte ?? '—' }} · Pago {{ metodo.diaPago ?? '—' }}</span>
+              </div>
+              <p v-if="deudaUsd" class="mt-2 text-xs text-ink-tertiary">
+                Además debes {{ formatUsd(deudaUsd) }}<template v-if="metodo?.trmDeuda"> (≈ {{ formatCurrency(informe.tarjeta.deuda - deudaPesos) }} a la TRM de hoy, {{ formatTrm(metodo.trmDeuda) }})</template>.
+              </p>
+            </section>
+          </template>
+
+          <!-- Cuenta: lo que entró y salió en el mes -->
+          <div v-else class="grid grid-cols-2 gap-3">
+            <section class="rounded-2xl bg-surface-sunken px-4 py-3">
+              <p class="text-xs font-semibold text-ink-tertiary">Entró en <span class="capitalize">{{ nombreMes(mes) }}</span></p>
+              <p class="text-lg font-extrabold text-positive">+{{ cifra(informe.mes.totalIngresos) }}</p>
+            </section>
+            <section class="rounded-2xl bg-surface-sunken px-4 py-3">
+              <p class="text-xs font-semibold text-ink-tertiary">Salió en <span class="capitalize">{{ nombreMes(mes) }}</span></p>
+              <p class="text-lg font-extrabold text-ink-primary">−{{ cifra(informe.mes.totalGastos) }}</p>
             </section>
           </div>
+
+          <!-- Accesos -->
+          <div class="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+            <button v-if="esTarjeta" type="button" class="chip flex items-center gap-1.5 !text-accent" @click="vista = 'extractos'"><AppIcon name="receipt" class="h-4 w-4" /> Extractos</button>
+            <button type="button" class="chip flex items-center gap-1.5 !text-accent" @click="formulario = { modo: 'editar', metodo }"><AppIcon name="edit" class="h-4 w-4" /> Editar</button>
+          </div>
+          <p class="px-1 text-xs text-ink-tertiary">{{ describirMetodo(metodo) }}</p>
 
           <!-- Movimientos del mes, agrupados por día -->
           <div class="space-y-4">
@@ -449,5 +573,74 @@ async function onRegistrarPago() {
         </template>
       </template>
     </div>
+
+    <!-- Pagar la tarjeta -->
+    <AppModal v-if="pagando" :title="`Pagar ${metodo?.nombre ?? ''}`" @close="pagando = false">
+          <form class="grid grid-cols-1 gap-4 sm:grid-cols-3" @submit.prevent="onRegistrarPago">
+            <div v-if="deudaUsd || pago.moneda === 'usd'" class="sm:col-span-3">
+              <span class="label">Qué parte pagas</span>
+              <div class="tabs" role="radiogroup" aria-label="Parte de la deuda que pagas">
+                <button
+                  v-for="op in [{ id: 'pesos', label: 'Parte en pesos' }, { id: 'usd', label: 'Parte en dólares' }]"
+                  :key="op.id"
+                  type="button"
+                  role="radio"
+                  class="tab"
+                  :class="{ 'tab-active': pago.moneda === op.id }"
+                  :aria-checked="pago.moneda === op.id"
+                  @click="pago.moneda = op.id"
+                >
+                  {{ op.label }}
+                </button>
+              </div>
+            </div>
+            <FormField
+              v-if="pago.moneda === 'usd'"
+              v-model="pago.usd"
+              type="number"
+              step="0.01"
+              label="Dólares que pagas (US$)"
+              required
+              :hint="deudaUsd ? `Debes ${formatUsd(deudaUsd)}.` : ''"
+            />
+            <FormField
+              v-model="pago.monto"
+              type="number"
+              :label="pago.moneda === 'usd' ? 'Lo que te costó en pesos (COP)' : 'Valor pagado (COP)'"
+              required
+              :hint="tasaPago ? `Tasa: ${formatTrm(tasaPago)} pesos por dólar.` : ''"
+            />
+            <FormField v-model="pago.fecha" type="date" label="Fecha" required />
+            <div>
+              <label class="label" for="pago-desde">Desde</label>
+              <select id="pago-desde" v-model="pago.desdeId" class="field">
+                <option value="">Sin definir</option>
+                <option v-for="d in cuentasOrigen" :key="d.id" :value="d.id">{{ d.nombre }}</option>
+              </select>
+            </div>
+            <div class="flex justify-end gap-2 sm:col-span-3">
+              <button type="button" class="btn-ghost" @click="pagando = false">Cancelar</button>
+              <button type="submit" class="btn-primary" :disabled="guardandoPago || (pago.moneda === 'usd' && !aCentavos(pago.usd))">
+                {{ guardandoPago ? 'Guardando…' : 'Registrar pago' }}
+              </button>
+            </div>
+          </form>
+    </AppModal>
+
+    <!-- Nueva o editar -->
+    <AppModal v-if="formulario" :title="formulario.modo === 'nuevo' ? 'Nueva cuenta o tarjeta' : `Editar ${formulario.metodo.nombre}`" @close="formulario = null">
+      <AlertError :message="errorForm" class="mb-4" />
+      <MetodoPagoForm
+        :id-base="formulario.modo === 'nuevo' ? 'metodo-nuevo' : `metodo-${formulario.metodo.id}`"
+        :inicial="formulario.modo === 'nuevo' ? null : formulario.metodo"
+        :guardando="guardandoMetodo"
+        :texto-guardar="formulario.modo === 'nuevo' ? 'Agregar' : 'Guardar'"
+        @guardar="onGuardarMetodo"
+        @cancelar="formulario = null"
+      />
+      <button v-if="formulario.modo === 'editar'" type="button" class="btn-ghost btn-sm mt-4 w-full !text-negative" @click="onEliminarMetodo">
+        <AppIcon name="trash" class="h-4 w-4" /> Eliminar esta cuenta
+      </button>
+    </AppModal>
   </AppLayout>
 </template>

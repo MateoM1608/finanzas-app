@@ -4,6 +4,10 @@ import { centavosUsd, tasaCambio } from '../../utils/dolares.js';
 
 const dia = z.number().int().min(1).max(31).nullable().optional();
 
+// Entidades y franquicias con logo en la app (frontend/src/utils/entidades.js).
+export const ENTIDADES = ['bancolombia', 'davivienda', 'bbva', 'bogota', 'nequi', 'daviplata', 'nu', 'global66', 'lulo', 'falabella', 'otra'];
+export const FRANQUICIAS = ['visa', 'mastercard', 'amex', 'diners'];
+
 // Solo los datos que la app necesita de una tarjeta: nunca el número
 // completo, el código de seguridad ni la fecha de vencimiento.
 export const guardarMetodoPagoSchema = z.object({
@@ -16,6 +20,8 @@ export const guardarMetodoPagoSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal('').transform(() => null)),
+  entidad: z.enum(ENTIDADES).nullable().optional(),
+  franquicia: z.enum(FRANQUICIAS).nullable().optional(),
   diaCorte: dia,
   diaPago: dia,
   cupo: z.number().int().positive().max(MONTO_MAX).nullable().optional(),
