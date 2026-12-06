@@ -21,27 +21,25 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 
+// Movimientos y Análisis son pestañas del Panel personal: no van en el menú.
+// Tarjetas, Ahorros, Proyección y la configuración personal son de Personal.
 const NAV = [
-  { name: 'movimientos', label: 'Movimientos', icon: 'list' },
-  { name: 'personal', label: 'Personal', icon: 'wallet' },
+  { name: 'personal', label: 'Personal', icon: 'wallet', incluye: ['tarjetas', 'ahorros', 'proyeccion', 'configuracion-personal'] },
   { name: 'panel-hogar', label: 'Hogar', icon: 'home', incluye: ['configuracion-hogar', 'hogar-seccion'] },
-  { name: 'analisis', label: 'Análisis', icon: 'chart', incluye: ['configuracion-personal'] },
-  { name: 'patrimonio', label: 'Patrimonio', icon: 'trendingUp', incluye: ['tarjetas'] },
+  { name: 'patrimonio', label: 'Patrimonio', icon: 'trendingUp' },
   { name: 'cuadres', label: 'Cuadres', icon: 'scale' },
   { name: 'cuenta', label: 'Cuenta', icon: 'user' },
 ];
-// Celular: lo de todos los días en la barra, el resto en "Más".
+// Celular: Personal · Hogar · + · Patrimonio · Más.
 const NAV_MOVIL_IZQ = NAV.slice(0, 2);
 const NAV_MOVIL_DER = [NAV[2]];
 const NAV_MAS = [
-  { name: 'analisis', label: 'Análisis', texto: 'Neto, límites, ahorros y próximos meses', icon: 'chart' },
-  { name: 'patrimonio', label: 'Patrimonio', texto: 'Préstamos, inversiones y ahorros', icon: 'trendingUp' },
   { name: 'tarjetas', label: 'Tarjetas y cuentas', texto: 'Deuda, pagos y extractos', icon: 'creditCard' },
   { name: 'cuadres', label: 'Cuadres', texto: 'Cuadrar cuentas del hogar', icon: 'scale' },
   { name: 'configuracion-personal', label: 'Configuración personal', texto: 'Ciclo, cuentas, categorías, fijos', icon: 'sliders' },
   { name: 'cuenta', label: 'Cuenta', texto: 'Perfil, seguridad y exportar', icon: 'user' },
 ];
-const RUTAS_MAS = ['analisis', 'configuracion-personal', 'patrimonio', 'tarjetas', 'cuadres', 'cuenta', 'notificaciones'];
+const RUTAS_MAS = ['cuadres', 'cuenta', 'notificaciones'];
 const enMas = computed(() => RUTAS_MAS.includes(route.name));
 const menuMas = ref(false);
 
