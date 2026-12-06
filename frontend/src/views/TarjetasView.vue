@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue';
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listarCuentasYSinCuenta, registrarPagoTarjeta, crearMetodoPago, actualizarMetodoPago, guardarSaldoInicial, eliminarMetodoPago } from '../api/metodosPagoPersonales.js';
 import { obtenerInformeMetodo } from '../api/informeMetodos.js';
@@ -126,6 +126,35 @@ function irA(id, suave = true) {
   if (!el) return;
   el.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', inline: 'center', block: 'nearest' });
 }
+// Chrome en Android vuelve a acomodar el carrusel (snap) cuando cambia el
+// alto de lo de abajo —p. ej. al cargar el informe de la elegida— y a veces
+// lo devuelve a la primera tarjeta: la elegida quedaba distinta a la que se
+// ve. Después de cada cambio así se vuelve a centrar la elegida, salvo que el
+// dedo siga encima.
+let dedoEncima = false;
+const alTocar = () => {
+  dedoEncima = true;
+  marcarGesto();
+};
+const alSoltar = () => (dedoEncima = false);
+function centrarElegida() {
+  const c = carrusel.value;
+  const el = c?.querySelector(`[data-metodo="${metodoId.value}"]`);
+  if (!el || dedoEncima) return;
+  const caja = c.getBoundingClientRect();
+  const tarjeta = el.getBoundingClientRect();
+  const desvio = tarjeta.left + tarjeta.width / 2 - (caja.left + caja.width / 2);
+  if (Math.abs(desvio) > 4) {
+    deslizaUsuario = false;
+    c.scrollTo({ left: c.scrollLeft + desvio, behavior: 'auto' });
+  }
+}
+// Dos cuadros: el navegador ya hizo su ajuste cuando corre el segundo.
+const centrarLuego = () => requestAnimationFrame(() => requestAnimationFrame(centrarElegida));
+watch(informe, () => nextTick(centrarLuego), { flush: 'post' });
+onMounted(() => window.addEventListener('resize', centrarLuego));
+onBeforeUnmount(() => window.removeEventListener('resize', centrarLuego));
+
 // Al deslizar, la tarjeta que queda al centro pasa a ser la elegida.
 let esperaScroll = null;
 function alDeslizar() {
@@ -343,7 +372,9 @@ async function onRegistrarPago() {
           role="listbox"
           aria-label="Cuentas y tarjetas"
           @scroll="alDeslizar"
-          @touchstart.passive="marcarGesto"
+          @touchstart.passive="alTocar"
+          @touchend.passive="alSoltar"
+          @touchcancel.passive="alSoltar"
           @pointerdown="marcarGesto"
           @wheel.passive="marcarGesto"
         >
