@@ -12,7 +12,7 @@ import { useOcultarSaldos } from '../composables/useOcultarSaldos.js';
 import { irAAncla } from '../composables/useAncla.js';
 import AppLayout from '../components/AppLayout.vue';
 import AppIcon from '../components/AppIcon.vue';
-import AppModal from '../components/AppModal.vue';
+import HojaOpciones from '../components/panel/HojaOpciones.vue';
 import AlertError from '../components/AlertError.vue';
 import PanelPlantilla from '../components/panel/PanelPlantilla.vue';
 import GastosHogarLista from '../components/hogar/panel/GastosHogarLista.vue';
@@ -94,10 +94,10 @@ const acciones = computed(() => [
 ]);
 const verMas = ref(false);
 const MAS = [
-  { texto: 'Actividad', detalle: 'Lo último que registraron o pagaron', icono: 'activity', to: { name: 'hogar-seccion', params: { seccion: 'actividad' } } },
-  { texto: 'Informe', detalle: 'Gasto por mes y por categoría', icono: 'chart', to: { name: 'hogar-seccion', params: { seccion: 'informe' } } },
-  { texto: 'Cuadres', detalle: 'Borrador e historial de cuadres', icono: 'clock', to: { name: 'cuadres' } },
-  { texto: 'Configuración del hogar', detalle: 'Miembros, permisos, split, cuentas y categorías', icono: 'sliders', to: { name: 'configuracion-hogar' } },
+  { id: 'actividad', texto: 'Actividad', detalle: 'Lo último que registraron o pagaron', icono: 'activity', to: { name: 'hogar-seccion', params: { seccion: 'actividad' } } },
+  { id: 'informe', texto: 'Informe', detalle: 'Gasto por mes y por categoría', icono: 'chart', to: { name: 'hogar-seccion', params: { seccion: 'informe' } } },
+  { id: 'cuadres', texto: 'Cuadres', detalle: 'Borrador e historial de cuadres', icono: 'clock', to: { name: 'cuadres' } },
+  { id: 'config', texto: 'Configuración del hogar', detalle: 'Miembros, permisos, split, cuentas y categorías', icono: 'sliders', to: { name: 'configuracion-hogar' } },
 ];
 
 const TABS = [
@@ -191,19 +191,6 @@ watch(() => route.query.registrar, (r) => {
       </template>
     </PanelPlantilla>
 
-    <AppModal v-if="verMas" title="Más opciones del hogar" @close="verMas = false">
-      <ul class="-mx-1">
-        <li v-for="m in MAS" :key="m.texto">
-          <router-link :to="m.to" class="flex items-center gap-3.5 rounded-xl px-2 py-3 hover:bg-surface-hover" @click="verMas = false">
-            <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-sunken text-ink-secondary"><AppIcon :name="m.icono" class="h-5 w-5" /></span>
-            <span class="min-w-0 flex-1">
-              <span class="block text-[15px] font-semibold text-ink-primary">{{ m.texto }}</span>
-              <span class="block truncate text-xs text-ink-tertiary">{{ m.detalle }}</span>
-            </span>
-            <AppIcon name="chevronRight" class="h-4 w-4 shrink-0 text-ink-tertiary" />
-          </router-link>
-        </li>
-      </ul>
-    </AppModal>
+    <HojaOpciones v-if="verMas" titulo="Más opciones del hogar" :opciones="MAS" @cerrar="verMas = false" />
   </AppLayout>
 </template>

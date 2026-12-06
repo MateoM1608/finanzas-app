@@ -33,6 +33,8 @@ const route = useRoute();
 const router = useRouter();
 // ?nuevo=1 abre "Nueva cuenta o tarjeta" (se lee antes de que la URL cambie al elegir una).
 const pidioNuevo = Boolean(route.query.nuevo);
+// ?pagar=1 (desde "Para pagar") abre el pago de la tarjeta con lo que toca pagar.
+const pidioPagar = Boolean(route.query.pagar);
 
 const metodos = ref([]);
 const sinCuenta = ref(0);
@@ -85,6 +87,7 @@ onMounted(async () => {
       '';
     await cargarInforme();
     if (pidioNuevo) formulario.value = { modo: 'nuevo' };
+    else if (pidioPagar && esTarjeta.value) abrirPago();
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {

@@ -13,7 +13,9 @@ import AppLayout from '../components/AppLayout.vue';
 import AppIcon from '../components/AppIcon.vue';
 import AppModal from '../components/AppModal.vue';
 import AlertError from '../components/AlertError.vue';
-import AvisosPagar from '../components/AvisosPagar.vue';
+import HojaParaPagar from '../components/panel/HojaParaPagar.vue';
+import HojaOpciones from '../components/panel/HojaOpciones.vue';
+import ExportarDatos from '../components/ExportarDatos.vue';
 import PanelPlantilla from '../components/panel/PanelPlantilla.vue';
 import MovimientosLista from '../components/personal/panel/MovimientosLista.vue';
 import AnalisisPersonal from '../components/personal/panel/AnalisisPersonal.vue';
@@ -86,8 +88,26 @@ const acciones = computed(() => [
   { id: 'ahorros', texto: 'Ahorros', icono: 'piggy', to: { name: 'ahorros' } },
   { id: 'proyeccion', texto: 'Proyección', icono: 'trendingUp', to: { name: 'proyeccion' } },
 ]);
+const verMas = ref(false);
+const exportando = ref(false);
 function onAccion(id) {
   if (id === 'pagar') verParaPagar.value = true;
+  if (id === 'mas') verMas.value = true;
+}
+const MAS_OPCIONES = [
+  { id: 'fijos', texto: 'Gastos e ingresos fijos', detalle: 'Arriendo, salario, suscripciones', icono: 'repeat', to: { name: 'configuracion-personal', query: { tab: 'gastosFijos' } } },
+  { id: 'limites', texto: 'Límites', detalle: 'Cuánto quieres gastar por categoría', icono: 'gauge', to: { name: 'configuracion-personal', query: { tab: 'limites' } } },
+  { id: 'metas', texto: 'Metas de ahorro', detalle: 'Lo que llevas y lo que aportas', icono: 'piggy', to: { name: 'ahorros' } },
+  { id: 'categorias', texto: 'Categorías', detalle: 'Crear, editar y ordenar', icono: 'grid', to: { name: 'configuracion-personal', query: { tab: 'categorias' } } },
+  { id: 'ciclo', texto: 'Ciclo personal', detalle: 'Mensual, quincenal o semanal', icono: 'calendar', to: { name: 'configuracion-personal', query: { tab: 'ciclo' } } },
+  { id: 'exportar', texto: 'Exportar datos', detalle: 'Excel o CSV', icono: 'arrowUpRight' },
+  { id: 'cuenta', texto: 'Tu cuenta', detalle: 'Perfil, seguridad y conexiones', icono: 'user', to: { name: 'cuenta' } },
+];
+function onOpcion(id) {
+  if (id === 'exportar') {
+    verMas.value = false;
+    exportando.value = true;
+  }
 }
 
 const TABS = [
@@ -118,7 +138,6 @@ async function verMovimientosDelCiclo(c) {
       :cifra="resumen ? cifra(resumen.disponible) : ''"
       :tabs="TABS"
       :acciones="acciones"
-      :mas-opciones="{ name: 'configuracion-personal' }"
       @accion="onAccion"
     >
       <template #encabezado>
@@ -164,7 +183,7 @@ async function verMovimientosDelCiclo(c) {
           v-if="atrasado"
           type="button"
           class="flex w-full items-center gap-3 rounded-2xl border border-negative/25 bg-negative/[0.07] px-4 py-3 text-left"
-          @click="irAAncla(router, atrasado.enlace)"
+          @click="verParaPagar = true"
         >
           <AppIcon name="alert" class="h-5 w-5 shrink-0 text-negative" />
           <span class="min-w-0 flex-1">
@@ -188,9 +207,10 @@ async function verMovimientosDelCiclo(c) {
       </template>
     </PanelPlantilla>
 
-    <AppModal v-if="verParaPagar" title="Para pagar" @close="verParaPagar = false">
-      <AvisosPagar ambito="personal" />
-      <p v-if="!paraPagar.length" class="empty py-8">No tienes nada por pagar en los próximos días.</p>
+    <HojaParaPagar v-if="verParaPagar" @cerrar="verParaPagar = false" @cambio="cargarAvisos" />
+    <HojaOpciones v-if="verMas" :opciones="MAS_OPCIONES" @cerrar="verMas = false" @accion="onOpcion" />
+    <AppModal v-if="exportando" title="Exportar" @close="exportando = false">
+      <ExportarDatos />
     </AppModal>
   </AppLayout>
 </template>

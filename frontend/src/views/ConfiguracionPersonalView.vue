@@ -13,9 +13,9 @@ const tab = computed(() => (typeof route.query.tab === 'string' ? route.query.ta
 <template>
   <AppLayout title="Configuración personal" subtitle="Ciclo, cuentas, categorías, fijos, metas y límites.">
     <template #actions>
-      <router-link :to="{ name: 'analisis' }" class="btn-secondary">
+      <router-link :to="{ name: 'personal' }" class="btn-secondary">
         <AppIcon name="chevronLeft" class="h-4 w-4" />
-        Análisis
+        Personal
       </router-link>
     </template>
     <section class="card card-pad">
