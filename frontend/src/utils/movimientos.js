@@ -59,5 +59,7 @@ export function iconoCategoria(nombre) {
 }
 
 export function tituloMovimiento(mov, tipo) {
-  return mov.descripcion || mov.categoria?.nombre || (tipo === 'ingreso' ? 'Ingreso personal' : 'Gasto personal');
+  const titulo = mov.descripcion || mov.categoria?.nombre || (tipo === 'ingreso' ? 'Ingreso personal' : 'Gasto personal');
+  // Los movimientos de un cuadre traen la fecha técnica en su descripción ("del 2026-12-05").
+  return titulo.replace(/ del \d{4}-\d{2}-\d{2}/, '');
 }

@@ -132,8 +132,8 @@ const mesCorto = (p) => MESES_CORTOS[Number(p.slice(5, 7)) - 1];
         <p class="mt-2 text-xs font-medium text-ink-tertiary">{{ mes === mesActual ? 'Llevan gastado entre todos' : 'Gastaron entre todos' }}</p>
         <p class="text-[1.9rem] font-extrabold leading-tight tracking-tight text-ink-primary">{{ monto(informe.total) }}</p>
         <p v-if="informe.total || informe.totalAnterior" class="mt-1 inline-block rounded-lg px-2 py-0.5 text-xs font-semibold" :class="diferencia > 0 ? 'bg-warning/10 text-warning' : 'bg-positive/10 text-positive'">
-          <template v-if="diferencia === 0">Igual que a esta altura de {{ nombreAnterior }}</template>
-          <template v-else>{{ monto(Math.abs(diferencia)) }} {{ diferencia > 0 ? 'más' : 'menos' }} que a esta altura de {{ nombreAnterior }}</template>
+          <template v-if="diferencia === 0">Igual que {{ informe.enCurso ? 'a esta altura de' : 'en' }} {{ nombreAnterior }}</template>
+          <template v-else>{{ monto(Math.abs(diferencia)) }} {{ diferencia > 0 ? 'más' : 'menos' }} que {{ informe.enCurso ? 'a esta altura de' : 'en' }} {{ nombreAnterior }}</template>
         </p>
         <GraficaRitmo
           :actual="acumulado"
@@ -206,16 +206,17 @@ const mesCorto = (p) => MESES_CORTOS[Number(p.slice(5, 7)) - 1];
                 {{ b.usuario.nombre.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase() }}
               </span>
               <span class="min-w-0 flex-1 truncate text-sm font-bold text-ink-primary">{{ b.usuario.id === auth.usuario?.id ? 'Tú' : primer(b.usuario.nombre) }}</span>
-              <span class="shrink-0 text-[13px] font-bold text-ink-primary">pagó {{ monto(b.pagado) }}</span>
+              <span class="shrink-0 text-[13px] font-bold text-ink-primary">{{ b.usuario.id === auth.usuario?.id ? 'pagaste' : 'pagó' }} {{ monto(b.pagado) }}</span>
             </div>
             <div class="relative mt-1.5 h-2.5 rounded-full bg-surface-sunken">
               <span class="absolute inset-y-0 left-0 rounded-full" :class="b.usuario.id === auth.usuario?.id ? 'bg-accent' : 'bg-highlight'" :style="{ width: `${Math.max(2, (b.pagado / escalaMiembros) * 100)}%` }" />
               <span class="absolute -top-[3px] h-[16px] w-[2px] rounded bg-ink-primary" :style="{ left: `calc(${(b.parte / escalaMiembros) * 100}% - 1px)` }" aria-hidden="true" />
             </div>
             <div class="mt-1 flex justify-between gap-3 text-xs font-medium text-ink-tertiary">
-              <span>Le tocaba {{ monto(b.parte) }}</span>
+              <span>{{ b.usuario.id === auth.usuario?.id ? 'Te tocaba' : 'Le tocaba' }} {{ monto(b.parte) }}</span>
               <span :class="b.balance > 0 ? 'font-semibold text-positive' : b.balance < 0 ? 'font-semibold text-warning' : ''">
-                {{ b.balance > 0 ? `Puso ${monto(b.balance)} de más` : b.balance < 0 ? `Le faltan ${monto(-b.balance)}` : 'Al día' }}
+                <template v-if="b.usuario.id === auth.usuario?.id">{{ b.balance > 0 ? `Pusiste ${monto(b.balance)} de más` : b.balance < 0 ? `Te faltan ${monto(-b.balance)}` : 'Al día' }}</template>
+                <template v-else>{{ b.balance > 0 ? `Puso ${monto(b.balance)} de más` : b.balance < 0 ? `Le faltan ${monto(-b.balance)}` : 'Al día' }}</template>
               </span>
             </div>
           </li>

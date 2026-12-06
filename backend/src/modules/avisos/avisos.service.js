@@ -184,9 +184,23 @@ function textoNotificacion(a) {
 export async function generarNotificaciones(usuarioActual, avisos = null) {
   const { personales, hogar } = avisos ?? (await calcularAvisos(usuarioActual));
   const mios = [...personales, ...hogar.filter((a) => a.paraMi)];
+  // Una sola consulta para saber cuáles ya existen: antes se intentaba crear
+  // cada una y la base rechazaba las repetidas, una ida y vuelta por aviso.
+  const claveDe = (a) => `${a.id}:${FASE[a.estado]}`;
+  const yaEstan = mios.length
+    ? new Set(
+        (
+          await prisma.notificacion.findMany({
+            where: { usuarioId: usuarioActual.id, clave: { in: mios.map(claveDe) } },
+            select: { clave: true },
+          })
+        ).map((n) => n.clave),
+      )
+    : new Set();
   for (const a of mios) {
+    if (yaEstan.has(claveDe(a))) continue;
     const { titulo, mensaje } = textoNotificacion(a);
-    await notificar(usuarioActual.id, { tipo: FASE[a.estado], titulo, mensaje, enlace: a.enlace, clave: `${a.id}:${FASE[a.estado]}` });
+    await notificar(usuarioActual.id, { tipo: FASE[a.estado], titulo, mensaje, enlace: a.enlace, clave: claveDe(a) });
   }
   // Lo que ya se pagó (o dejó de tocarle) no se queda como pendiente sin leer.
   const vigentes = new Set(mios.map((a) => a.id));

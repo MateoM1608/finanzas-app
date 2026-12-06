@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { listarMovimientos } from '../../../api/movimientosPersonales.js';
 import { listarCategorias } from '../../../api/categoriasPersonales.js';
 import { listarMetodosPago } from '../../../api/metodosPagoPersonales.js';
@@ -25,6 +25,7 @@ import { useAncla } from '../../../composables/useAncla.js';
  */
 const POR_PAGINA = 30;
 const route = useRoute();
+const router = useRouter();
 const { oculto } = useOcultarSaldos();
 const monto = (v) => (oculto.value ? '••••' : formatCurrency(v));
 
@@ -110,6 +111,16 @@ watch(busqueda, () => {
   espera = setTimeout(() => cargar(), 300);
 });
 watch(() => registro.version, () => cargar());
+// Un enlace con fechas (/movimientos?desde=&hasta=) con el panel ya abierto.
+watch(
+  () => [route.query.desde, route.query.hasta],
+  ([desde, hasta]) => {
+    if (typeof desde !== 'string' && typeof hasta !== 'string') return;
+    tipo.value = 'todos';
+    filtroDesde.value = typeof desde === 'string' ? desde : '';
+    filtroHasta.value = typeof hasta === 'string' ? hasta : '';
+  },
+);
 
 // Cargar más al acercarse al final de la lista.
 const centinela = ref(null);
@@ -188,6 +199,8 @@ function limpiarFiltros() {
   filtroCategoria.value = '';
   filtroCuenta.value = '';
   aplicarRango('todo');
+  // Que un enlace con fechas no vuelva a filtrar al recargar.
+  if (route.query.desde || route.query.hasta) router.replace({ query: { ...route.query, desde: undefined, hasta: undefined } });
 }
 function cerrarBusqueda() {
   busqueda.value = '';
@@ -254,7 +267,7 @@ defineExpose({ filtrarRango, abrirBusqueda });
       <button
         type="button"
         class="btn-icon-boxed relative"
-        :aria-label="cantidadFiltros ? `Filtros (${cantidadFiltros} activos)` : 'Filtros'"
+        :aria-label="cantidadFiltros ? `Filtros (${cantidadFiltros} ${cantidadFiltros === 1 ? 'activo' : 'activos'})` : 'Filtros'"
         @click="mostrarFiltros = true"
       >
         <AppIcon name="sliders" class="h-[18px] w-[18px]" />

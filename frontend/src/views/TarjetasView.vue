@@ -339,7 +339,7 @@ async function onRegistrarPago() {
         <!-- Carrusel -->
         <div
           ref="carrusel"
-          class="no-scrollbar -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-[calc(50%-150px)] pb-2 pt-1 sm:mx-0"
+          class="no-scrollbar -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 pt-1 sm:mx-0"
           role="listbox"
           aria-label="Cuentas y tarjetas"
           @scroll="alDeslizar"
@@ -347,6 +347,9 @@ async function onRegistrarPago() {
           @pointerdown="marcarGesto"
           @wheel.passive="marcarGesto"
         >
+          <!-- Espaciadores: dejan centrar la primera y la última (el padding de un
+               contenedor que se desliza no siempre cuenta al final). -->
+          <span class="w-[calc(50%-162px)] shrink-0" aria-hidden="true" />
           <button
             v-for="m in ordenados"
             :key="m.id"
@@ -378,10 +381,11 @@ async function onRegistrarPago() {
               <LogoFranquicia :franquicia="m.franquicia" :claro="ES_CREDITO.includes(m.tipo)" :alto="18" />
             </span>
           </button>
+          <span class="w-[calc(50%-162px)] shrink-0" aria-hidden="true" />
         </div>
 
         <!-- Fila de logos -->
-        <div class="no-scrollbar -mx-3 flex gap-3 overflow-x-auto px-3 sm:mx-0 sm:justify-center sm:px-0" aria-label="Ir a una cuenta">
+        <div class="no-scrollbar -mx-3 flex gap-3 overflow-x-auto overscroll-x-contain px-3 sm:mx-0 sm:justify-center sm:px-0" aria-label="Ir a una cuenta">
           <button v-for="m in ordenados" :key="m.id" type="button" class="flex w-[56px] shrink-0 flex-col items-center gap-1" :aria-current="m.id === metodoId" @click="irA(m.id)">
             <span class="relative grid h-12 w-12 place-items-center rounded-2xl bg-surface" :class="m.id === metodoId ? 'ring-2 ring-accent' : 'ring-1 ring-border'">
               <LogoEntidad :entidad="m.entidad" :nombre="m.nombre" :tipo="m.tipo" :tamano="36" />

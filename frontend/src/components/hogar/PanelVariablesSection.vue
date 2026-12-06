@@ -154,8 +154,9 @@ async function onEliminarCompra(compra) {
   eliminandoCompraId.value = compra.id;
   try {
     await eliminarCompraHogar(compra.id);
-    await Promise.all([cargarCompras(), recargarGastos()]);
     emit('cambio');
+    await Promise.all([cargarCompras(), recargarGastos()]);
+    return true;
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {
@@ -430,10 +431,12 @@ async function onGuardar() {
     } else {
       await crearGastoVariable(payloadGasto());
     }
-    await Promise.all([cargarCompras(), recargarGastos()]);
-    await llenar(limpiarFormulario);
+    // Primero se cierra y se avisa (el panel recarga su lista y el saldo);
+    // las listas propias se refrescan después, sin hacer esperar.
     cerrarFormulario();
     emit('cambio');
+    await llenar(limpiarFormulario);
+    await Promise.all([cargarCompras(), recargarGastos()]);
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {
@@ -449,6 +452,7 @@ async function onEliminar(gasto) {
     await eliminarGastoVariable(gasto.id);
     gastos.value = gastos.value.filter((g) => g.id !== gasto.id);
     emit('cambio');
+    return true;
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {

@@ -183,8 +183,8 @@ function editar() {
 }
 async function eliminar() {
   const f = detalle.value;
-  if (f.tipo === 'gasto') await formulario.value?.onEliminar(f.registro);
-  else await formulario.value?.onEliminarCompra(f.registro);
+  const ok = f.tipo === 'gasto' ? await formulario.value?.onEliminar(f.registro) : await formulario.value?.onEliminarCompra(f.registro);
+  if (ok) detalle.value = null;
 }
 async function pagarCuota(q) {
   await formulario.value?.onPagarCuota(q);
@@ -255,7 +255,7 @@ defineExpose({ recargar: cargar, agregar: () => formulario.value?.abrirNuevo() }
         </button>
       </div>
       <button v-if="!buscando" type="button" class="btn-icon-boxed" aria-label="Buscar" @click="abrirBusqueda"><AppIcon name="search" class="h-[18px] w-[18px]" /></button>
-      <button type="button" class="btn-icon-boxed relative" :aria-label="cantidadFiltros ? `Filtros (${cantidadFiltros} activos)` : 'Filtros'" @click="mostrarFiltros = true">
+      <button type="button" class="btn-icon-boxed relative" :aria-label="cantidadFiltros ? `Filtros (${cantidadFiltros} ${cantidadFiltros === 1 ? 'activo' : 'activos'})` : 'Filtros'" @click="mostrarFiltros = true">
         <AppIcon name="sliders" class="h-[18px] w-[18px]" />
         <span v-if="cantidadFiltros" class="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-on">{{ cantidadFiltros }}</span>
       </button>
@@ -290,6 +290,8 @@ defineExpose({ recargar: cargar, agregar: () => formulario.value?.abrirNuevo() }
       <div v-if="!filas.length" class="empty py-12">
         <AppIcon name="receipt" class="mx-auto mb-2 h-6 w-6" />
         <template v-if="hayFiltro">Nada coincide con la búsqueda o los filtros.</template>
+        <template v-else-if="tipo === 'compras'">No hay compras a cuotas del hogar.</template>
+        <template v-else-if="tipo === 'cuentas'">Ninguna cuenta fija se ha pagado todavía.</template>
         <template v-else>Aún no hay gastos del hogar.</template>
       </div>
 

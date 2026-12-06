@@ -40,9 +40,16 @@ const cuotasPagadas = (c) => (c?.cuotas ?? []).filter((q) => q.estado === 'pagad
 // Cuota suelta de una compra personal (abierta desde el detalle de la compra).
 const compraDelDetalle = computed(() => (detalle.value.tipo === 'gasto' && detalle.value.mov.compraId ? detalle.value.compraPadre ?? null : null));
 
+// Desde una compra se abre una de sus cuotas; "Volver a la compra" regresa.
+const grupoAnterior = ref(null);
 function abrirCuota(q) {
   const padre = detalle.value.tipo === 'grupo' ? detalle.value.mov.compra : null;
+  grupoAnterior.value = detalle.value.tipo === 'grupo' ? detalle.value : null;
   detalle.value = { tipo: 'gasto', mov: q, compraPadre: padre };
+}
+function volverAlGrupo() {
+  detalle.value = grupoAnterior.value;
+  grupoAnterior.value = null;
 }
 
 function puedeEditar(tipo, mov) {
@@ -225,6 +232,9 @@ function onIngresoEditado() {
 
     <!-- Gasto o ingreso -->
     <div v-else class="space-y-5">
+      <button v-if="grupoAnterior" type="button" class="-mt-1 flex items-center gap-0.5 text-sm font-semibold text-accent" @click="volverAlGrupo">
+        <AppIcon name="chevronLeft" class="h-4 w-4" /> Volver a {{ grupoAnterior.mov.descripcion }}
+      </button>
       <div class="text-center">
         <span
           class="mx-auto grid h-12 w-12 place-items-center rounded-full"

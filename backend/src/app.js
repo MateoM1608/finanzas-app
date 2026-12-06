@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import { olvidarRevisiones } from './utils/revisionesRecientes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { hogaresRouter } from './modules/hogares/hogares.routes.js';
 import { gastosPersonalesRouter } from './modules/gastosPersonales/gastosPersonales.routes.js';
@@ -51,6 +52,16 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   // Datos personales: que ningún caché (del navegador o de Vercel) guarde respuestas.
   res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+// Un pedido que escribe puede cambiar fijos, compras o cuentas del hogar:
+// la próxima consulta vuelve a revisar los fijos (ver revisionesRecientes).
+app.use((req, res, next) => {
+  if (req.method !== 'GET') {
+    // Al empezar (lo que el pedido genere adentro se revisa de nuevo) y al terminar.
+    olvidarRevisiones();
+    res.on('finish', olvidarRevisiones);
+  }
   next();
 });
 app.use(cors({ origin: origenesPermitidos, credentials: true }));

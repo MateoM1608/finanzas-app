@@ -2,6 +2,7 @@ import { prisma } from '../config/prisma.js';
 import { fechasDeFijo, claveOcurrencia } from './instanciasFijas.js';
 import { hoyUTC } from './fechas.js';
 import { asegurarCuotasHogar } from './cuentasFijas.js';
+import { unaVez } from './revisionesRecientes.js';
 
 /**
  * Genera (si no existen ya) las ocurrencias de cada gasto fijo activo entre
@@ -14,7 +15,11 @@ import { asegurarCuotasHogar } from './cuentasFijas.js';
  * personal dispara varias consultas en paralelo que llaman a esto al mismo
  * tiempo, y sin él la segunda en llegar reventaba con un P2002.
  */
-export async function asegurarGastosFijos(usuarioId) {
+export function asegurarGastosFijos(usuarioId) {
+  return unaVez(`gastos:${usuarioId}`, () => generarGastosFijos(usuarioId));
+}
+
+async function generarGastosFijos(usuarioId) {
   await pagarCuotasAutomaticasVencidas(usuarioId);
   const configs = await prisma.gastoFijoConfig.findMany({ where: { usuarioId, activo: true } });
   if (!configs.length) return;
@@ -70,7 +75,11 @@ async function pagarCuotasAutomaticasVencidas(usuarioId) {
 }
 
 /** Mismo mecanismo que `asegurarGastosFijos`, para ingresos fijos. */
-export async function asegurarIngresosFijos(usuarioId) {
+export function asegurarIngresosFijos(usuarioId) {
+  return unaVez(`ingresos:${usuarioId}`, () => generarIngresosFijos(usuarioId));
+}
+
+async function generarIngresosFijos(usuarioId) {
   const configs = await prisma.ingresoFijoConfig.findMany({ where: { usuarioId, activo: true } });
   if (!configs.length) return;
 
@@ -121,7 +130,11 @@ export async function asegurarInstanciasFijasPersonales(usuarioId) {
  * caja del responsable: se generan también al mirar el panel personal, no
  * solo al entrar al hogar.
  */
-export async function asegurarPagosAutomaticosHogar(usuarioId) {
+export function asegurarPagosAutomaticosHogar(usuarioId) {
+  return unaVez(`hogar:${usuarioId}`, () => generarPagosAutomaticosHogar(usuarioId));
+}
+
+async function generarPagosAutomaticosHogar(usuarioId) {
   const usuario = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { hogarId: true } });
   if (usuario?.hogarId) await asegurarCuotasHogar(usuario.hogarId);
 }

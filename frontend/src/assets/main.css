@@ -395,8 +395,11 @@
     @apply grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-surface-sunken text-ink-secondary transition-colors duration-150 hover:text-ink-primary;
   }
 
+  /* Filas que se deslizan de lado (carrusel, pastillas): sin barra y sin que
+     el gesto pase al navegador al llegar al borde (atrás/adelante en el celular). */
   .no-scrollbar {
     scrollbar-width: none;
+    overscroll-behavior-x: contain;
   }
 
   .no-scrollbar::-webkit-scrollbar {

@@ -3,6 +3,7 @@ import { hoyUTC } from './fechas.js';
 import { obtenerSplitVigente, calcularReparto } from './reparto.js';
 import { sincronizarPagoCuota } from './movimientosHogar.js';
 import { registrarActividad } from './actividadHogar.js';
+import { unaVez } from './revisionesRecientes.js';
 
 /**
  * Calendario de las cuentas fijas del hogar (ConceptoRecurrentePareja). Cada
@@ -91,7 +92,11 @@ export function periodoDeCuota(concepto, fecha) {
  * más la próxima — así se puede marcar pagada antes de su fecha. Idempotente
  * por el unique (conceptoId, fecha).
  */
-export async function asegurarCuotasHogar(hogarId, hoy = hoyUTC()) {
+export function asegurarCuotasHogar(hogarId, hoy = hoyUTC()) {
+  return unaVez(`cuotasHogar:${hogarId}:${hoy.toISOString().slice(0, 10)}`, () => generarCuotasHogar(hogarId, hoy));
+}
+
+async function generarCuotasHogar(hogarId, hoy) {
   const conceptos = await prisma.conceptoRecurrentePareja.findMany({
     where: { hogarId, activo: true },
   });

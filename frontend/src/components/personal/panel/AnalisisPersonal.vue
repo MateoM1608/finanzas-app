@@ -154,8 +154,8 @@ defineExpose({ recargar: cargar });
           class="mt-1 inline-block rounded-lg px-2 py-0.5 text-xs font-semibold"
           :class="diferencia > 0 ? 'bg-warning/10 text-warning' : 'bg-positive/10 text-positive'"
         >
-          <template v-if="diferencia === 0">Igual que a esta altura de {{ nombreAnterior }}</template>
-          <template v-else>{{ monto(Math.abs(diferencia)) }} {{ diferencia > 0 ? 'más' : 'menos' }} que a esta altura de {{ nombreAnterior }}</template>
+          <template v-if="diferencia === 0">Igual que {{ informe.enCurso ? 'a esta altura de' : 'en' }} {{ nombreAnterior }}</template>
+          <template v-else>{{ monto(Math.abs(diferencia)) }} {{ diferencia > 0 ? 'más' : 'menos' }} que {{ informe.enCurso ? 'a esta altura de' : 'en' }} {{ nombreAnterior }}</template>
         </p>
         <GraficaRitmo
           :actual="acumuladoActual"
