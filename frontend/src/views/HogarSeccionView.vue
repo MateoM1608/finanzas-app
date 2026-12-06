@@ -4,17 +4,15 @@ import { useRoute } from 'vue-router';
 import AppLayout from '../components/AppLayout.vue';
 import AppIcon from '../components/AppIcon.vue';
 import CuentasFijasHogarSection from '../components/hogar/CuentasFijasHogarSection.vue';
-import PanelVariablesSection from '../components/hogar/PanelVariablesSection.vue';
 import ResumenHogarSection from '../components/hogar/ResumenHogarSection.vue';
 import MetasHogarSection from '../components/hogar/MetasHogarSection.vue';
 import ActividadHogarSection from '../components/hogar/ActividadHogarSection.vue';
 import TopesHogarSection from '../components/hogar/TopesHogarSection.vue';
 import { SECCIONES_HOGAR } from '../utils/seccionesHogar.js';
 
-// Una parte del hogar en su propia página: /hogar/cuentas, /hogar/gastos…
+// Una parte del hogar en su propia página: /hogar/cuentas, /hogar/metas…
 const COMPONENTES = {
   cuentas: CuentasFijasHogarSection,
-  gastos: PanelVariablesSection,
   topes: TopesHogarSection,
   metas: MetasHogarSection,
   informe: ResumenHogarSection,

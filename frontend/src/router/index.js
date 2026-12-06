@@ -118,8 +118,13 @@ const routes = [
     meta: { requiresAuth: true, requiresHogar: true },
   },
   {
-    // Cada parte del hogar en su página (/hogar/cuentas#cuenta-<id>, /hogar/gastos?registrar=variable…).
-    path: '/hogar/:seccion(cuentas|gastos|topes|metas|informe|actividad)',
+    // Los gastos del hogar son la pestaña Gastos del Panel del hogar.
+    path: '/hogar/gastos',
+    redirect: (to) => ({ name: 'panel-hogar', query: to.query, hash: to.hash }),
+  },
+  {
+    // Cada parte del hogar en su página (/hogar/cuentas#cuenta-<id>, /hogar/metas…).
+    path: '/hogar/:seccion(cuentas|topes|metas|informe|actividad)',
     name: 'hogar-seccion',
     component: () => import('../views/HogarSeccionView.vue'),
     meta: { requiresAuth: true, requiresHogar: true },
@@ -179,10 +184,6 @@ router.beforeEach(async (to) => {
   // Enlaces de antes de separar Hogar en páginas (avisos y notificaciones).
   if (to.name === 'panel-hogar') {
     if (to.hash.startsWith('#cuenta-')) return { name: 'hogar-seccion', params: { seccion: 'cuentas' }, hash: to.hash };
-    if (to.hash.startsWith('#gasto-hogar-') || to.hash.startsWith('#compra-hogar-')) {
-      return { name: 'hogar-seccion', params: { seccion: 'gastos' }, hash: to.hash };
-    }
-    if (to.query.registrar === 'variable') return { name: 'hogar-seccion', params: { seccion: 'gastos' }, query: { registrar: 'variable' } };
   }
 
   return true;

@@ -34,6 +34,9 @@ import AppIcon from '../AppIcon.vue';
 import { useAncla } from '../../composables/useAncla.js';
 
 const emit = defineEmits(['cambio']);
+// soloFormulario: sin la lista, solo los formularios y acciones (los usa el
+// Panel del hogar desde el detalle de cada gasto).
+const props = defineProps({ soloFormulario: { type: Boolean, default: false } });
 
 const gastos = ref([]);
 const miembros = ref([]);
@@ -459,6 +462,7 @@ onMounted(cargar);
 // cuota futura no está en la lista: se resalta su compra.
 useAncla(
   (hash) => {
+    if (props.soloFormulario) return null;
     const m = /^#gasto-hogar-(.+)$/.exec(hash);
     if (!m) return null;
     const gasto = gastos.value.find((g) => g.id === m[1]);
@@ -470,6 +474,8 @@ useAncla(
   },
   () => !loading.value,
 );
+
+defineExpose({ abrirNuevo, abrirEdicion, abrirEdicionCompra, onEliminar, onEliminarCompra, onPagarCuota, onDeshacerPagoCuota, puedeEditar, pagandoId });
 
 // Botón "+" de la barra del celular: /hogar?registrar=variable abre el formulario.
 const rutaHogar = useRoute();
@@ -486,7 +492,8 @@ watch(
 </script>
 
 <template>
-  <section class="card card-pad" aria-labelledby="gastos-variables-titulo">
+  <section :class="soloFormulario ? '' : 'card card-pad'" aria-labelledby="gastos-variables-titulo">
+    <template v-if="!soloFormulario">
     <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
       <div class="min-w-0">
         <h3 id="gastos-variables-titulo" class="section-title">Gastos variables</h3>
@@ -498,6 +505,7 @@ watch(
       </button>
     </div>
 
+    </template>
     <AlertError v-if="!mostrarForm" :message="error" class="mb-4" />
 
     <AppModal
@@ -644,6 +652,7 @@ watch(
         </div>
       </form>
     </AppModal>
+    <template v-if="!soloFormulario">
 
     <p v-if="loading" class="text-sm text-ink-tertiary">Cargando…</p>
     <div v-else-if="!gastosALaFecha.length" class="empty flex flex-col items-center gap-2">
@@ -792,5 +801,6 @@ watch(
         </li>
       </ul>
     </div>
+    </template>
   </section>
 </template>

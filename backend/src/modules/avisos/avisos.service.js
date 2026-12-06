@@ -151,7 +151,7 @@ export async function calcularAvisos(usuarioActual) {
             ambito: 'hogar',
             titulo: `${q.item} (cuota ${q.numeroCuota}/${plan?.numeroCuotas ?? '?'})`,
             monto: q.valorTotal,
-            enlace: q.prestamoId ? '/patrimonio' : `/hogar/gastos#gasto-hogar-${q.id}`,
+            enlace: q.prestamoId ? '/patrimonio' : `/hogar#gasto-hogar-${q.id}`,
             responsable: nombre.get(q.pagoUsuarioId) ?? null,
             paraMi: q.pagoUsuarioId === usuarioId,
           },

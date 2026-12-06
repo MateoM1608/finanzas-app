@@ -226,9 +226,11 @@ export async function obtenerInformeGastoHogar(usuarioActual, mesTexto) {
   const anterior = { inicio: inicioAnterior, fin: finDeMes(inicioAnterior) };
   const { hasta, hastaAnterior, enCurso } = cortesDelInforme(periodo, anterior, hoy);
 
-  const [actual, previo, categorias, topes] = await Promise.all([
+  const [actual, anteriorCompleto, categorias, topes] = await Promise.all([
     gastosPagadosHogar(hogarId, periodo.inicio, hasta, hoy),
-    gastosPagadosHogar(hogarId, anterior.inicio, hastaAnterior, hoy),
+    // El mes anterior completo: su acumulado día a día es la referencia de
+    // "¿Cómo vamos?" (Panel del hogar → Análisis).
+    gastosPagadosHogar(hogarId, anterior.inicio, anterior.fin, hoy),
     prisma.categoriaHogar.findMany({ where: { hogarId }, select: { id: true, nombre: true } }),
     esteMes ? prisma.topeHogar.findMany({ where: { hogarId, activo: true }, select: { categoriaId: true, montoMensual: true } }) : [],
   ]);
@@ -237,8 +239,18 @@ export async function obtenerInformeGastoHogar(usuarioActual, mesTexto) {
   const normalizar = (g) => ({ ...g, nombre: nombres.get(g.clave) ?? 'Sin categoría' });
   const limites = new Map(topes.filter((t) => t.categoriaId).map((t) => [t.categoriaId, t.montoMensual]));
   const topeTotal = topes.find((t) => !t.categoriaId);
+  const previo = anteriorCompleto.filter((g) => new Date(g.fecha) <= hastaAnterior);
+  const DIA_MS = 86400000;
+  const porDia = new Array(Math.round((anterior.fin - anterior.inicio) / DIA_MS) + 1).fill(0);
+  for (const g of anteriorCompleto) {
+    const i = Math.round((new Date(g.fecha) - anterior.inicio) / DIA_MS);
+    if (i >= 0 && i < porDia.length) porDia[i] += g.monto;
+  }
+  let acumulado = 0;
   return {
     mes: claveDeMes(mes),
+    acumuladoAnterior: porDia.map((m) => (acumulado += m)),
+    anterior: { inicio: claveDeMes(anterior.inicio) },
     ...armarInforme({
       periodo,
       hasta,

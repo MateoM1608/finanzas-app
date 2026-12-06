@@ -426,11 +426,11 @@ export async function obtenerSaldo(usuarioActual) {
   const [cuotas, variables, miembros] = await Promise.all([
     prisma.gastoRecurrenteInstancia.findMany({
       where: { concepto: { hogarId }, estado: { in: ['pagado', 'en_cuadre'] }, fecha: { lte: hoy } },
-      select: { id: true },
+      select: { id: true, fecha: true },
     }),
     prisma.gastoVariablePareja.findMany({
       where: { hogarId, estado: { in: ['pagado', 'en_cuadre'] }, ...porDiaDeCobro({ lte: hoy }) },
-      select: { id: true },
+      select: { id: true, fecha: true },
     }),
     prisma.usuario.findMany({ where: { hogarId }, select: { id: true, nombre: true }, orderBy: { creadoEn: 'asc' } }),
   ]);
@@ -444,10 +444,29 @@ export async function obtenerSaldo(usuarioActual) {
     .filter((i) => i.monto != null && mapa.get(origenClave(i)).pagador);
   const balances = calcularBalances(conMonto, mapa);
 
+  // Lo que pagó cada uno y lo que le tocaba (su parte en los repartos): el
+  // balance es la diferencia. El Panel del hogar lo muestra en "Entre nosotros".
+  const pagado = new Map();
+  const parte = new Map();
+  for (const item of conMonto) {
+    const origen = mapa.get(origenClave(item));
+    pagado.set(origen.pagador.id, (pagado.get(origen.pagador.id) ?? 0) + item.monto);
+    for (const r of origen.repartos) parte.set(r.usuarioId, (parte.get(r.usuarioId) ?? 0) + r.monto);
+  }
+  const fechas = [...cuotas, ...variables].map((x) => x.fecha.getTime());
+  const conMontoIds = new Set(conMonto.map((i) => i.origenId));
+
   return {
     totalSinCuadrar: conMonto.reduce((acc, i) => acc + i.monto, 0),
     cantidadSinCuadrar: conMonto.length,
-    balances: miembros.map((m) => ({ usuario: m, balance: balances.get(m.id) ?? 0 })),
+    // Fecha del gasto sin cuadrar más antiguo ("desde el 6 nov").
+    desde: fechas.length && conMontoIds.size ? new Date(Math.min(...fechas)) : null,
+    balances: miembros.map((m) => ({
+      usuario: m,
+      balance: balances.get(m.id) ?? 0,
+      pagado: pagado.get(m.id) ?? 0,
+      parte: parte.get(m.id) ?? 0,
+    })),
   };
 }
 

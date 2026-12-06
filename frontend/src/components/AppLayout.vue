@@ -51,7 +51,7 @@ const puedeGastoHogar = computed(() =>
 );
 function registrar(tipo) {
   menuRegistrar.value = false;
-  if (tipo === 'variable') router.push({ name: 'hogar-seccion', params: { seccion: 'gastos' }, query: { registrar: 'variable' } });
+  if (tipo === 'variable') router.push({ name: 'panel-hogar', query: { registrar: 'variable' } });
   else abrirRegistro(tipo);
 }
 watch(() => route.fullPath, () => {

@@ -17,6 +17,7 @@ import { ingresosPersonalesRouter } from './modules/ingresosPersonales/ingresosP
 import { cicloPersonalRouter } from './modules/cicloPersonal/cicloPersonal.routes.js';
 import { resumenPersonalRouter } from './modules/resumenPersonal/resumenPersonal.routes.js';
 import { movimientosPersonalesRouter } from './modules/movimientosPersonales/movimientosPersonales.routes.js';
+import { movimientosHogarRouter } from './modules/movimientosHogar/movimientosHogar.routes.js';
 import { ahorrosPersonalesRouter } from './modules/ahorrosPersonales/ahorrosPersonales.routes.js';
 import { comprasCuotasPersonalesRouter } from './modules/comprasCuotasPersonales/comprasCuotasPersonales.routes.js';
 import { comprasCuotasHogarRouter } from './modules/comprasCuotasHogar/comprasCuotasHogar.routes.js';
@@ -73,6 +74,7 @@ app.use('/api/ingresos-personales', ingresosPersonalesRouter);
 app.use('/api/ciclo-personal', cicloPersonalRouter);
 app.use('/api/resumen-personal', resumenPersonalRouter);
 app.use('/api/movimientos-personales', movimientosPersonalesRouter);
+app.use('/api/movimientos-hogar', movimientosHogarRouter);
 app.use('/api/ahorros-personales', ahorrosPersonalesRouter);
 app.use('/api/limites-personales', limitesPersonalesRouter);
 app.use('/api/compras-cuotas-personales', comprasCuotasPersonalesRouter);

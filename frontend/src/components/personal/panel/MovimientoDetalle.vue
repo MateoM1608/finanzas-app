@@ -218,7 +218,7 @@ function onIngresoEditado() {
           <AppIcon name="trash" class="h-4 w-4" /> Eliminar
         </button>
       </div>
-      <router-link v-else-if="detalle.mov.esHogar" :to="{ name: 'hogar-seccion', params: { seccion: 'gastos' } }" class="btn-secondary w-full">
+      <router-link v-else-if="detalle.mov.esHogar" :to="{ name: 'panel-hogar' }" class="btn-secondary w-full">
         Ver en Hogar
       </router-link>
     </div>
