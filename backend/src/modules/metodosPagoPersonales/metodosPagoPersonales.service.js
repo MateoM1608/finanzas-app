@@ -2,6 +2,7 @@ import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { aPesos, trmParaDeuda } from '../../utils/dolares.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { corteDelMes, moverCorte } from '../../utils/ciclosTarjeta.js';
 
 async function requireMetodoDelUsuario(usuarioId, id) {
   const metodo = await prisma.metodoPagoPersonal.findUnique({ where: { id } });
@@ -104,10 +105,12 @@ function diaDelMes(anio, mes, dia) {
 }
 
 /**
- * Lo que toca pagar de cada tarjeta con día de pago. La deuda incluye las
- * cuotas futuras de las compras a cuotas; lo que se debe a una fecha de pago
- * es la deuda menos lo que tiene fecha después (cuotas de los meses
- * siguientes y cargos posteriores).
+ * Lo que toca pagar de cada tarjeta con día de pago, como el extracto del
+ * banco. La deuda incluye las cuotas futuras de las compras a cuotas; lo que
+ * se debe en un día de pago es la deuda menos lo que el banco cobra después:
+ * las cuotas con fecha posterior a ese día de pago y, si la tarjeta tiene día
+ * de corte, los cargos sueltos posteriores al corte de ese extracto (van al
+ * siguiente); sin día de corte, los posteriores al día de pago.
  * - `proximoPago` {fecha, monto, registrado}: el próximo día de pago (hoy o
  *   después). `registrado` si ya hay un pago a la tarjeta después del día de
  *   pago anterior (puede haber sido un pago mínimo).
@@ -118,12 +121,13 @@ function diaDelMes(anio, mes, dia) {
  */
 export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) {
   const [tarjetas, detalle] = await Promise.all([
-    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: 'tarjeta_credito' }, select: { id: true, diaPago: true } }),
+    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: 'tarjeta_credito' }, select: { id: true, diaPago: true, diaCorte: true } }),
     calcularDeudaTarjetasDetalle(usuarioId),
   ]);
   const hayUsd = [...detalle.values()].some((d) => d.usd);
   const trm = hayUsd ? await trmParaDeuda(usuarioId) : null;
-  const desde = new Date(hoy.getTime() - 40 * DIA);
+  // El corte del extracto anterior puede estar hasta dos meses atrás.
+  const desde = new Date(hoy.getTime() - 75 * DIA);
   const [posteriores, pagos] = await Promise.all([
     // Cargos con fecha reciente o futura: los que pueden quedar después de un día de pago.
     prisma.gastoPersonal.findMany({
@@ -133,7 +137,7 @@ export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) 
           { OR: [DE_COMPRA, { AND: [SUELTO, { estado: 'pagado' }] }] },
         ],
       },
-      select: { metodoPagoId: true, fecha: true, monto: true, montoUsd: true },
+      select: { metodoPagoId: true, fecha: true, monto: true, montoUsd: true, compraId: true, pagoGastoHogar: { select: { compraId: true } } },
     }),
     prisma.gastoPersonal.findMany({
       where: { usuarioId, estado: 'pagado', origen: 'pago_tarjeta', tarjetaPagadaId: { not: null }, fecha: { gte: new Date(hoy.getTime() - 60 * DIA) } },
@@ -155,8 +159,21 @@ export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) 
       anterior = proximo;
       proximo = diaDelMes(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, t.diaPago);
     }
-    const debidoAl = (fecha) =>
-      Math.max(0, deuda - posteriores.filter((c) => c.metodoPagoId === t.id && c.fecha > fecha).reduce((acc, c) => acc + valor(c), 0));
+    // Corte del extracto que se paga ese día: el último corte antes del pago.
+    const corteDe = (pago) => {
+      if (!t.diaCorte) return pago;
+      const corte = corteDelMes(pago, t.diaCorte);
+      return corte < pago ? corte : moverCorte(corte, -1, t.diaCorte);
+    };
+    const debidoAl = (pago) => {
+      const corte = corteDe(pago);
+      const despues = posteriores.filter((c) => {
+        if (c.metodoPagoId !== t.id) return false;
+        const esCuota = c.compraId || c.pagoGastoHogar?.compraId;
+        return c.fecha > (esCuota ? pago : corte);
+      });
+      return Math.max(0, deuda - despues.reduce((acc, c) => acc + valor(c), 0));
+    };
     const pagosTarjeta = pagos.filter((p) => p.tarjetaPagadaId === t.id);
     item.proximoPago = { fecha: proximo, monto: debidoAl(proximo), registrado: pagosTarjeta.some((p) => p.fecha > anterior) };
     const montoAnterior = debidoAl(anterior);

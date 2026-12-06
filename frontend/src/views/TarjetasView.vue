@@ -264,7 +264,7 @@ async function onRegistrarPago() {
                   <p class="text-xl font-bold text-ink-primary">{{ formatCurrency(informe.tarjeta.proximoPago.monto) }}</p>
                   <p class="text-xs text-ink-tertiary">
                     <template v-if="informe.tarjeta.proximoPago.registrado">Ya registraste un pago para esta fecha.</template>
-                    <template v-else>Lo cargado hasta esa fecha, con la cuota del mes de cada compra.</template>
+                    <template v-else>Como el extracto: las compras hasta el corte y la cuota del mes de cada compra a cuotas.</template>
                   </p>
                 </div>
                 <p v-else class="text-xs text-ink-tertiary">Ponle día de pago a la tarjeta (Configuración personal → Métodos de pago) para saber cuánto pagar cada mes.</p>
