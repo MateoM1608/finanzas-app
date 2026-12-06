@@ -64,6 +64,7 @@ export async function obtenerResumenPersonal(usuarioActual, indiceCiclo = 0) {
     ingresosPendientes,
     consumo,
     ingresosSinReintegros,
+    ingresosSerie,
   ] = await Promise.all([
     // Vista de CAJA: todo lo que entró y salió (incluye el 100 % de lo pagado
     // del hogar, los pagos de cuadre y de tarjeta).
@@ -94,6 +95,7 @@ export async function obtenerResumenPersonal(usuarioActual, indiceCiclo = 0) {
     // Vista de CONSUMO: lo que el usuario gastó (su parte del hogar incluida).
     gastosDeConsumo(usuarioId, rangoConsumo),
     ingresosReales(usuarioId, { gte: periodoAnterior.inicio, lte: finCiclo }),
+    ingresosReales(usuarioId, rangoConsumo),
   ]);
 
   // Disponible (caja): lo que entró menos lo que salió. Una compra con
@@ -147,9 +149,17 @@ export async function obtenerResumenPersonal(usuarioActual, indiceCiclo = 0) {
   const mesCierre = claveMes(finCiclo);
   const mesesConDatos = [...totalesPorMes.keys()].filter((m) => m <= mesCierre).sort();
   const ultimosMeses = mesesConDatos.slice(-MESES_VENTANA);
+  // Ingresos reales del mes (sin reintegros ni movimientos internos), para
+  // comparar contra el consumo en "¿Cómo vengo mes a mes?".
+  const ingresosPorMes = new Map();
+  for (const ingreso of ingresosSerie) {
+    const clave = claveMes(ingreso.fecha);
+    ingresosPorMes.set(clave, (ingresosPorMes.get(clave) ?? 0) + ingreso.monto);
+  }
   const serieMensual = ultimosMeses.map((periodo) => ({
     periodo,
     total: totalesPorMes.get(periodo),
+    ingresos: ingresosPorMes.get(periodo) ?? 0,
   }));
 
   const totalesPorCategoria = new Map();
@@ -212,13 +222,16 @@ export async function obtenerInformeGastoPersonal(usuarioActual, indiceCiclo = 0
   const anterior = calcularPeriodoPorIndice(frecuencia, indiceCiclo - 1);
   const { hasta, hastaAnterior, enCurso } = cortesDelInforme(periodo, anterior, hoyUTC());
 
-  const [actual, previo, { limites }] = await Promise.all([
+  const [actual, anteriorCompleto, { limites }] = await Promise.all([
     // Lo ya pagado del ciclo cuenta aunque tenga fecha después de hoy (igual
     // que el Neto); la comparación sí va hasta el mismo día del anterior.
     gastosDeConsumo(usuarioId, { gte: periodo.inicio, lte: periodo.fin }),
-    gastosDeConsumo(usuarioId, { gte: anterior.inicio, lte: hastaAnterior }),
+    // El anterior completo: su acumulado día a día es la línea de referencia
+    // de "¿Cómo voy?" (Panel personal → Análisis).
+    gastosDeConsumo(usuarioId, { gte: anterior.inicio, lte: anterior.fin }),
     obtenerResumenLimites(usuarioActual, indiceCiclo),
   ]);
+  const previo = anteriorCompleto.filter((g) => new Date(g.fecha) <= hastaAnterior);
   const normalizar = (g) => {
     const nombre = g.origen === 'hogar' ? 'Hogar (tu parte)' : g.categoria || 'Sin categoría';
     return { clave: nombre, nombre, monto: g.monto, fecha: g.fecha, descripcion: g.descripcion };
@@ -231,7 +244,7 @@ export async function obtenerInformeGastoPersonal(usuarioActual, indiceCiclo = 0
     if (l.tipoObjetivo === 'categoria' && l.categoria) mapaLimites.set(l.categoria, monto);
     else if (l.tipoObjetivo === 'todo_gasto') limiteTotal = monto;
   }
-  return armarInforme({
+  const informe = armarInforme({
     periodo,
     hasta,
     enCurso,
@@ -240,4 +253,29 @@ export async function obtenerInformeGastoPersonal(usuarioActual, indiceCiclo = 0
     limites: mapaLimites,
     limiteTotal,
   });
+
+  // Acumulado del ciclo anterior completo, por día desde su inicio.
+  const DIA_MS = 86400000;
+  const diasAnterior = Math.round((anterior.fin - anterior.inicio) / DIA_MS) + 1;
+  const porDia = new Array(diasAnterior).fill(0);
+  for (const g of anteriorCompleto) {
+    const i = Math.round((new Date(g.fecha) - anterior.inicio) / DIA_MS);
+    if (i >= 0 && i < diasAnterior) porDia[i] += g.monto;
+  }
+  let acumulado = 0;
+  informe.acumuladoAnterior = porDia.map((m) => (acumulado += m));
+  informe.anterior = { inicio: anterior.inicio.toISOString().slice(0, 10), fin: anterior.fin.toISOString().slice(0, 10) };
+
+  // Límites que no son de una categoría (obligatorios, no obligatorios, todo).
+  informe.limitesGenerales = limites
+    .filter((l) => l.tipoObjetivo !== 'categoria' && l.actual)
+    .map((l) => ({
+      id: l.id,
+      nombre: l.nombre,
+      tipoObjetivo: l.tipoObjetivo,
+      limite: l.actual.limiteCalculado,
+      gastado: l.actual.montoGastado,
+      estado: l.actual.estado,
+    }));
+  return informe;
 }

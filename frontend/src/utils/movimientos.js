@@ -35,6 +35,29 @@ export function esDeOtraPantalla(mov) {
   return Boolean(mov.prestamoId) || ORIGENES_DE_OTRA_PANTALLA.includes(mov.origen);
 }
 
+// Ícono por el nombre de la categoría (las categorías son libres: se busca
+// por palabras). Sin coincidencia, el ícono de recibo.
+const ICONOS_CATEGORIA = [
+  [/mercado|supermerc|comida|aliment|tienda/, 'cart'],
+  [/transp|gasolin|taxi|uber|carro|moto|vehic|parque/, 'car'],
+  [/restaur|domicil|caf[eé]|almuerz|comidas fuera/, 'utensils'],
+  [/salud|m[eé]dic|farmac|droguer|deport|gimnas/, 'heart'],
+  [/servicio|energ|luz|agua|gas|internet|celular|plan/, 'zap'],
+  [/ropa|compras|vestu/, 'bag'],
+  [/educa|curso|libro|universi|colegio/, 'book'],
+  [/regalo|navidad/, 'gift'],
+  [/suscrip|entreten|cine|stream|ocio/, 'film'],
+  [/viaje|vacacion|hotel|vuelo/, 'plane'],
+  [/hogar|arriendo|casa/, 'home'],
+  [/tecnolog|electr/, 'creditCard'],
+];
+export function iconoCategoria(nombre) {
+  const n = String(nombre ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if (!n) return null;
+  for (const [re, icono] of ICONOS_CATEGORIA) if (re.test(n)) return icono;
+  return null;
+}
+
 export function tituloMovimiento(mov, tipo) {
   return mov.descripcion || mov.categoria?.nombre || (tipo === 'ingreso' ? 'Ingreso personal' : 'Gasto personal');
 }

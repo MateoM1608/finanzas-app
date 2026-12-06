@@ -32,20 +32,35 @@ const routes = [
     // a Movimientos, como /personal#….
     path: '/',
     name: 'inicio',
-    redirect: (to) => (to.hash ? { name: 'movimientos', query: to.query, hash: to.hash } : { name: 'personal', query: to.query }),
+    redirect: (to) => ({ name: 'personal', query: to.query, hash: to.hash }),
   },
   {
-    // Toda la caja personal (#gasto-<id> / #ingreso-<id> resalta uno; ?desde=&hasta= filtra).
+    // Movimientos y Análisis son pestañas del Panel personal. Los enlaces
+    // viejos (#gasto-<id>, ?desde=&hasta=, ?vista=) llevan a la pestaña.
     path: '/movimientos',
     name: 'movimientos',
-    component: () => import('../views/MovimientosView.vue'),
+    redirect: (to) => ({ name: 'personal', query: to.query, hash: to.hash }),
+  },
+  {
+    path: '/analisis',
+    name: 'analisis',
+    redirect: (to) => {
+      if (to.query.vista === 'ahorros') return { name: 'ahorros' };
+      if (to.query.vista === 'proximos') return { name: 'proyeccion' };
+      if (to.query.vista === 'limites') return { name: 'configuracion-personal', query: { tab: 'limites' } };
+      return { name: 'personal', query: { tab: 'analisis' } };
+    },
+  },
+  {
+    path: '/personal/ahorros',
+    name: 'ahorros',
+    component: () => import('../views/AhorrosView.vue'),
     meta: { requiresAuth: true, requiresHogar: true },
   },
   {
-    // Neto, límites, ahorros y próximos meses (?vista=limites, ahorros, proximos).
-    path: '/analisis',
-    name: 'analisis',
-    component: () => import('../views/AnalisisView.vue'),
+    path: '/personal/proyeccion',
+    name: 'proyeccion',
+    component: () => import('../views/ProyeccionView.vue'),
     meta: { requiresAuth: true, requiresHogar: true },
   },
   {
@@ -57,7 +72,6 @@ const routes = [
     name: 'personal',
     component: () => import('../views/PersonalView.vue'),
     meta: { requiresAuth: true, requiresHogar: true },
-    beforeEnter: (to) => (to.hash ? { name: 'movimientos', hash: to.hash, query: {} } : true),
   },
   {
     path: '/personal/configuracion',

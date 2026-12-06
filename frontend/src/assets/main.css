@@ -367,6 +367,42 @@
     @apply bg-accent text-accent-on shadow-card hover:text-accent-on;
   }
 
+  /* Pestañas que ocupan todo el ancho (Panel personal / del hogar). */
+  .segmento {
+    @apply flex w-full gap-1 rounded-2xl bg-surface-sunken p-1;
+  }
+
+  .segmento-item {
+    @apply flex-1 rounded-xl py-2.5 text-center text-sm font-semibold text-ink-secondary transition-colors duration-150 hover:text-ink-primary;
+  }
+
+  .segmento-item-activo {
+    @apply bg-surface font-bold text-accent shadow-card hover:text-accent;
+  }
+
+  /* Filtro rápido en forma de pastilla. */
+  .chip {
+    @apply shrink-0 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 py-2 text-[13px] font-semibold text-ink-secondary
+      transition-colors duration-150 hover:text-ink-primary;
+  }
+
+  .chip-active {
+    @apply border-accent bg-accent text-accent-on hover:text-accent-on;
+  }
+
+  /* Botón de ícono con fondo (buscar, filtrar). */
+  .btn-icon-boxed {
+    @apply grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-surface-sunken text-ink-secondary transition-colors duration-150 hover:text-ink-primary;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
   /* --- Estado vacío --- */
   .empty {
     @apply text-sm text-ink-tertiary py-6 text-center;

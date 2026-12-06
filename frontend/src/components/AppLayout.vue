@@ -13,6 +13,8 @@ import RegistrarMovimientoModal from './personal/RegistrarMovimientoModal.vue';
 defineProps({
   title: { type: String, required: true },
   subtitle: { type: String, default: '' },
+  // Las pantallas con su propio encabezado (Panel personal) no muestran el título.
+  sinEncabezado: { type: Boolean, default: false },
 });
 
 const auth = useAuthStore();
@@ -191,7 +193,8 @@ async function onLogout() {
     </header>
 
     <main class="mx-auto w-full max-w-6xl px-3 sm:px-6 lg:px-10 pt-4 sm:pt-8 lg:pt-10 pb-24 lg:pb-16">
-      <div class="flex flex-wrap items-center sm:items-end justify-between gap-3 sm:gap-4 mb-4 sm:mb-8">
+      <h1 v-if="sinEncabezado" class="sr-only">{{ title }}</h1>
+      <div v-else class="flex flex-wrap items-center sm:items-end justify-between gap-3 sm:gap-4 mb-4 sm:mb-8">
         <div class="min-w-0">
           <h1 class="page-title">{{ title }}</h1>
           <p v-if="subtitle" class="page-subtitle">{{ subtitle }}</p>
