@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { obtenerAvisos } from '../../api/avisos.js';
 import { actualizarGasto } from '../../api/gastosPersonales.js';
+import { listarMetodosPago } from '../../api/metodosPagoPersonales.js';
 import { pagarCuotaVariable, deshacerPagoCuotaVariable } from '../../api/gastosVariables.js';
 import { extractErrorMessage } from '../../api/client.js';
 import { formatCurrency, formatDate, hoyISO } from '../../utils/format.js';
@@ -11,13 +12,16 @@ import { registro } from '../../stores/registro.js';
 import AppModal from '../AppModal.vue';
 import AppIcon from '../AppIcon.vue';
 import AlertError from '../AlertError.vue';
+import FormField from '../FormField.vue';
 
 /**
  * "Para pagar": lo mío y lo del hogar que me toca, por urgencia (atrasado,
  * hoy, próximos días; lo del hogar aparte). Cada fila tiene la acción que le
- * corresponde: un gasto pendiente o una cuota manual se pagan aquí mismo
- * (con unos segundos para deshacer); la tarjeta abre su pago; un préstamo o
- * una cuenta fija del hogar llevan a su pantalla, donde se piden más datos.
+ * corresponde: un gasto pendiente o una cuota manual abren una ventana para
+ * confirmar o corregir valor, fecha y cuenta antes de pagar (y después hay
+ * unos segundos para deshacer, que también devuelve los datos de antes); la
+ * tarjeta abre su pago; un préstamo o una cuenta fija del hogar llevan a su
+ * pantalla, donde se piden más datos.
  */
 const emit = defineEmits(['cerrar', 'cambio']);
 const router = useRouter();
@@ -35,6 +39,10 @@ async function cargar() {
   }
 }
 onMounted(cargar);
+
+// Cuentas para el pago (un gasto se puede pagar con cualquiera, también tarjeta).
+const metodos = ref([]);
+onMounted(() => listarMetodosPago().then((m) => (metodos.value = m)).catch(() => {}));
 
 const avisos = computed(() => {
   if (!datos.value) return [];
@@ -72,8 +80,14 @@ function accion(a) {
 
 // Pagados aquí: se muestran unos segundos con "Deshacer" antes de salir.
 const pagados = ref(new Map()); // aviso.id → timer
+// Datos de antes de pagar, para que "Deshacer" los devuelva.
+const previos = new Map();
 const ocupado = ref(null);
-async function pagar(a) {
+// Ventana de confirmación: { aviso, monto, fecha, metodoPagoId }. Abre con los
+// datos como están: si no se corrige nada, el pago queda igual que antes.
+const confirmando = ref(null);
+const errorConfirmar = ref('');
+function pagar(a) {
   const acc = accion(a);
   if (!acc.directa) {
     emit('cerrar');
@@ -81,11 +95,28 @@ async function pagar(a) {
     irAAncla(router, destino);
     return;
   }
+  errorConfirmar.value = '';
+  confirmando.value = {
+    aviso: a,
+    monto: a.monto != null ? String(a.monto) : '',
+    // Lo del hogar se marca pagado hoy; lo personal conserva su fecha salvo que se cambie.
+    fecha: a.ambito === 'hogar' ? hoyISO() : String(a.fecha).slice(0, 10),
+    metodoPagoId: a.metodoPagoId ?? '',
+  };
+}
+async function confirmarPago() {
+  const c = confirmando.value;
+  const a = c.aviso;
   ocupado.value = a.id;
-  error.value = '';
+  errorConfirmar.value = '';
   try {
-    if (a.ambito === 'hogar') await pagarCuotaVariable(idDe(a), { fechaPago: hoyISO() });
-    else await actualizarGasto(idDe(a), { estado: 'pagado' });
+    if (a.ambito === 'hogar') {
+      await pagarCuotaVariable(idDe(a), { fechaPago: c.fecha });
+    } else {
+      previos.set(a.id, { monto: a.monto, fecha: String(a.fecha).slice(0, 10), metodoPagoId: a.metodoPagoId ?? null });
+      await actualizarGasto(idDe(a), { estado: 'pagado', monto: Number(c.monto), fecha: c.fecha, metodoPagoId: c.metodoPagoId || null });
+    }
+    confirmando.value = null;
     const t = setTimeout(() => {
       pagados.value.delete(a.id);
       datos.value = { ...datos.value, personales: datos.value.personales.filter((x) => x.id !== a.id), hogar: datos.value.hogar.filter((x) => x.id !== a.id) };
@@ -94,7 +125,7 @@ async function pagar(a) {
     registro.version += 1;
     emit('cambio');
   } catch (e) {
-    error.value = extractErrorMessage(e);
+    errorConfirmar.value = extractErrorMessage(e);
   } finally {
     ocupado.value = null;
   }
@@ -104,7 +135,7 @@ async function deshacer(a) {
   ocupado.value = a.id;
   try {
     if (a.ambito === 'hogar') await deshacerPagoCuotaVariable(idDe(a));
-    else await actualizarGasto(idDe(a), { estado: 'pendiente' });
+    else await actualizarGasto(idDe(a), { estado: 'pendiente', ...(previos.get(a.id) ?? {}) });
     pagados.value.delete(a.id);
     registro.version += 1;
     emit('cambio');
@@ -163,5 +194,37 @@ onBeforeUnmount(() => pagados.value.forEach((t) => clearTimeout(t)));
         </ul>
       </section>
     </div>
+  </AppModal>
+
+  <!-- Confirmar o corregir antes de pagar -->
+  <AppModal v-if="confirmando" :title="`Pagar ${confirmando.aviso.titulo}`" @close="confirmando = null">
+    <form class="grid grid-cols-1 gap-4 sm:grid-cols-2" @submit.prevent="confirmarPago">
+      <p class="sm:col-span-2 text-[13px] text-ink-secondary">
+        Revisa los datos: si algo cambió (el valor, el día o la cuenta), corrígelo aquí antes de pagar.
+      </p>
+      <AlertError :message="errorConfirmar" class="sm:col-span-2" />
+      <FormField
+        v-model="confirmando.monto"
+        type="number"
+        label="Valor (COP)"
+        required
+        :disabled="confirmando.aviso.ambito === 'hogar'"
+        :hint="confirmando.aviso.ambito === 'hogar' ? 'El valor de una cuota del hogar se cambia editándola en Hogar.' : ''"
+      />
+      <FormField v-model="confirmando.fecha" type="date" :label="confirmando.aviso.ambito === 'hogar' ? 'Fecha de pago' : 'Fecha'" required />
+      <div v-if="confirmando.aviso.ambito !== 'hogar'" class="sm:col-span-2">
+        <label class="label" for="pagar-cuenta">Con qué pagas</label>
+        <select id="pagar-cuenta" v-model="confirmando.metodoPagoId" class="field">
+          <option value="">Sin definir</option>
+          <option v-for="m in metodos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+        </select>
+      </div>
+      <div class="sm:col-span-2 flex justify-end gap-2">
+        <button type="button" class="btn-ghost" @click="confirmando = null">Cancelar</button>
+        <button type="submit" class="btn-primary" :disabled="ocupado === confirmando.aviso.id || !(Number(confirmando.monto) > 0)">
+          <AppIcon name="check" class="h-4 w-4" :stroke-width="2.2" /> Pagar
+        </button>
+      </div>
+    </form>
   </AppModal>
 </template>

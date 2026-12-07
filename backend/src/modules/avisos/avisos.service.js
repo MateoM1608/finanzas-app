@@ -67,6 +67,8 @@ export async function calcularAvisos(usuarioActual) {
         ambito: 'personal',
         titulo: plan && g.numeroCuota ? `${nombre} (cuota ${g.numeroCuota}/${plan.numeroCuotas})` : nombre,
         monto: g.monto,
+        // Para confirmar o corregir la cuenta al pagar desde "Para pagar".
+        metodoPagoId: g.metodoPagoId,
         enlace: g.prestamoId ? '/patrimonio' : `/movimientos#gasto-${g.id}`,
         paraMi: true,
       },
