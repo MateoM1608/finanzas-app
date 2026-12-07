@@ -1,7 +1,7 @@
 import { registrarActividad, registrarPago } from '../../utils/actividadHogar.js';
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
-import { calcularCuotas, fechasDeCuotas, interesDeCompra } from '../../utils/cuotas.js';
+import { calcularCuotas, fechasDeCuotas, interesDeCompra, requirePrimeraCuotaPosible } from '../../utils/cuotas.js';
 import { obtenerSplitVigenteGastosVariables, calcularReparto } from '../../utils/reparto.js';
 import { sincronizarPagoGasto } from '../../utils/movimientosHogar.js';
 import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.service.js';
@@ -96,6 +96,7 @@ export async function crearCompra(usuarioActual, data) {
   }
   // La tasa sale de la tarjeta del pagador, salvo que la compra traiga la suya.
   Object.assign(data, interesDeCompra(data, metodo));
+  requirePrimeraCuotaPosible(data.fechaCompra, data.fechaPrimeraCuota, metodo);
 
   const porcentajes = await resolverPorcentajes(hogarId, data);
   data.registradoPorId = usuarioActual.id;
@@ -251,6 +252,12 @@ export async function actualizarCompra(usuarioActual, compraId, data) {
     metodoPagoId = data.metodoPagoId;
   }
 
+  // La primera cuota se revisa solo si cambian sus fechas o la tarjeta (no traba otras ediciones).
+  const mismaFecha = (a, b) => new Date(a ?? 0).getTime() === new Date(b ?? 0).getTime();
+  if (!mismaFecha(datos.fechaPrimeraCuota, actual.fechaPrimeraCuota) || !mismaFecha(datos.fechaCompra, actual.fechaCompra) || metodoPagoId !== actual.metodoPagoId) {
+    const metodo = metodoPagoId ? await prisma.metodoPagoPersonal.findUnique({ where: { id: metodoPagoId } }) : null;
+    requirePrimeraCuotaPosible(datos.fechaCompra, datos.fechaPrimeraCuota, metodo);
+  }
   const cambiaEstructura =
     data.repartos !== undefined ||
     CAMPOS_ESTRUCTURALES.some((campo) =>

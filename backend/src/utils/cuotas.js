@@ -1,6 +1,7 @@
 /**
  * Utilidades de compras a cuotas (personales y del hogar).
  */
+import { HttpError } from '../middleware/errorHandler.js';
 
 function ultimoDiaMes(anio, mesIndex0) {
   return new Date(Date.UTC(anio, mesIndex0 + 1, 0)).getUTCDate();
@@ -66,6 +67,29 @@ export function sugerirFechaPrimeraCuota(fechaCompra, metodo) {
     return enMes(anio, mes + 1, metodo.diaPago);
   }
   return enMes(anio, mes + 1, compra.getUTCDate());
+}
+
+const fechaCorta = (f) => {
+  const d = new Date(f);
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+};
+
+/**
+ * Con una tarjeta de crédito con día de corte y de pago, la primera cuota no
+ * puede quedar antes del día de pago del extracto en que entra la compra (el
+ * mismo que sugiere `sugerirFechaPrimeraCuota`): si no, la app la cobra antes
+ * que el banco y la tarjeta sale "sin pagar" en un extracto que no la tenía.
+ * Sin tarjeta, o sin corte y pago, no se revisa.
+ */
+export function requirePrimeraCuotaPosible(fechaCompra, fechaPrimeraCuota, metodo) {
+  if (!fechaCompra || !fechaPrimeraCuota || metodo?.tipo !== 'tarjeta_credito' || !metodo.diaCorte || !metodo.diaPago) return;
+  const minima = sugerirFechaPrimeraCuota(fechaCompra, metodo);
+  if (new Date(fechaPrimeraCuota) < minima) {
+    throw new HttpError(
+      400,
+      `Con ${metodo.nombre} (corte ${metodo.diaCorte}, pago ${metodo.diaPago}), una compra del ${fechaCorta(fechaCompra)} se cobra desde el ${fechaCorta(minima)}: la primera cuota no puede ser antes`,
+    );
+  }
 }
 
 /**

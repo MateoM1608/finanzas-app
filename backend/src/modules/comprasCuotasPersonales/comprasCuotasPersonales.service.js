@@ -1,6 +1,6 @@
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
-import { calcularCuotas, fechasDeCuotas, sugerirFechaPrimeraCuota, interesDeCompra } from '../../utils/cuotas.js';
+import { calcularCuotas, fechasDeCuotas, sugerirFechaPrimeraCuota, interesDeCompra, requirePrimeraCuotaPosible } from '../../utils/cuotas.js';
 import { evaluarPeriodoSiCorresponde } from '../../utils/evaluacionAhorro.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { aPesos, requireTarjetaParaDolares } from '../../utils/dolares.js';
@@ -124,6 +124,7 @@ export async function crearCompra(usuarioActual, data) {
     trm: data.trm ?? null,
   };
   await validarDolares(usuarioId, datos);
+  requirePrimeraCuotaPosible(datos.fechaCompra, datos.fechaPrimeraCuota, metodo);
   const compra = await prisma.$transaction(async (tx) => {
     const nueva = await tx.compraCuotasPersonal.create({ data: { usuarioId, ...datos } });
     const primera = await generarCuotas(tx, nueva.id, usuarioId, datos);
@@ -185,6 +186,12 @@ export async function actualizarCompra(usuarioActual, compraId, data) {
   await validarDolares(usuarioId, datos);
   if (datos.cuotasPagadasAntes >= datos.numeroCuotas) {
     throw new HttpError(400, 'Las cuotas ya pagadas deben ser menos que el total de cuotas');
+  }
+  // La primera cuota se revisa solo si cambian sus fechas o la tarjeta (no traba otras ediciones).
+  const mismaFecha = (a, b) => new Date(a ?? 0).getTime() === new Date(b ?? 0).getTime();
+  if (!mismaFecha(datos.fechaPrimeraCuota, actual.fechaPrimeraCuota) || !mismaFecha(datos.fechaCompra, actual.fechaCompra) || datos.metodoPagoId !== actual.metodoPagoId) {
+    const metodo = datos.metodoPagoId ? await prisma.metodoPagoPersonal.findUnique({ where: { id: datos.metodoPagoId } }) : null;
+    requirePrimeraCuotaPosible(datos.fechaCompra, datos.fechaPrimeraCuota, metodo);
   }
   const cambiaEstructura = CAMPOS_ESTRUCTURALES.some((campo) =>
     campo === 'fechaPrimeraCuota'
