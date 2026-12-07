@@ -8,7 +8,7 @@ import { reactive } from 'vue';
 export const registro = reactive({
   abierto: false,
   tipo: 'gasto', // 'gasto' | 'ingreso'
-  // null registrando, o { tipo: 'gasto' | 'compra', registro } editando.
+  // null registrando, o { tipo: 'gasto' | 'ingreso' | 'compra', registro } editando.
   edicion: null,
   version: 0,
 });
@@ -22,6 +22,12 @@ export function abrirRegistro(tipo = 'gasto') {
 export function editarGastoPersonal(gasto) {
   registro.edicion = { tipo: 'gasto', registro: gasto };
   registro.tipo = 'gasto';
+  registro.abierto = true;
+}
+
+export function editarIngresoPersonal(ingreso) {
+  registro.edicion = { tipo: 'ingreso', registro: ingreso };
+  registro.tipo = 'ingreso';
   registro.abierto = true;
 }
 

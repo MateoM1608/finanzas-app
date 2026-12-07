@@ -2,6 +2,7 @@ import { validarReferenciasPropias } from '../../utils/pertenencia.js';
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { asegurarIngresosFijos } from '../../utils/instanciasFijasPersonales.js';
+import { requireEditableComoPersonal, datosAlMoverFijo, sincronizarOrigen, traducirChoque } from '../../utils/edicionMovimientos.js';
 
 const INCLUDE_INGRESO = {
   metodoPago: true,
@@ -36,32 +37,24 @@ function requireNoEsRetiro(ingreso) {
 }
 
 /**
- * Una ocurrencia de un fijo no cambia de fecha: el generador volvería a
- * crear la fecha original y quedaría duplicada. El valor sí se puede ajustar.
+ * Edita un ingreso personal: todo se puede cambiar, en cualquier estado (ver
+ * utils/edicionMovimientos.js). El reintegro de un cuadre conserva su valor;
+ * un retiro de ahorro, inversión o meta actualiza su registro de origen.
  */
-function requireMismaFechaSiEsFijo(fila, data) {
-  if (fila.origenConfigId && data.fecha !== undefined && new Date(data.fecha).getTime() !== new Date(fila.fecha).getTime()) {
-    throw new HttpError(409, 'Viene de un fijo: no se le cambia la fecha (volvería a aparecer en la original). Cambia el valor o la configuración del fijo');
-  }
-}
-
 export async function actualizarIngresoPersonal(usuarioId, ingresoId, data) {
   await validarReferenciasPropias(usuarioId, data);
   const ingreso = await prisma.ingresoPersonal.findUnique({ where: { id: ingresoId } });
   if (!ingreso || ingreso.usuarioId !== usuarioId) {
     throw new HttpError(404, 'Ingreso no encontrado');
   }
-  if (ingreso.origen === 'liquidacion_hogar') {
-    throw new HttpError(409, 'Este ingreso es el reintegro de un cuadre del hogar y no se puede cambiar');
-  }
-  requireNoEsRetiro(ingreso);
-  requireMismaFechaSiEsFijo(ingreso, data);
-
-  return prisma.ingresoPersonal.update({
-    where: { id: ingresoId },
-    data,
-    include: INCLUDE_INGRESO,
-  });
+  requireEditableComoPersonal(ingreso, data);
+  const cambios = { ...data, ...datosAlMoverFijo(ingreso, data) };
+  return prisma
+    .$transaction(async (tx) => {
+      await sincronizarOrigen(tx, ingreso, data);
+      return tx.ingresoPersonal.update({ where: { id: ingresoId }, data: cambios, include: INCLUDE_INGRESO });
+    })
+    .catch(traducirChoque);
 }
 
 export async function eliminarIngresoPersonal(usuarioId, ingresoId) {

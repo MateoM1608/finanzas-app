@@ -5,6 +5,14 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { asegurarGastosFijos, asegurarPagosAutomaticosHogar } from '../../utils/instanciasFijasPersonales.js';
 import { evaluarPeriodoSiCorresponde } from '../../utils/evaluacionAhorro.js';
 import { requireTarjetaParaDolares } from '../../utils/dolares.js';
+import {
+  requireEditableComoPersonal,
+  datosAlMoverFijo,
+  datosCuotaPrestamo,
+  sincronizarOrigen,
+  traducirChoque,
+} from '../../utils/edicionMovimientos.js';
+import { abonar, eliminarAbono } from '../prestamos/prestamos.service.js';
 
 const INCLUDE_GASTO = {
   metodoPago: true,
@@ -75,26 +83,8 @@ async function validarDolares(usuarioId, data, actual = null) {
   await requireTarjetaParaDolares(usuarioId, metodoPagoId);
 }
 
-/**
- * Una ocurrencia de un fijo no cambia de fecha: el generador volvería a
- * crear la fecha original y quedaría duplicada. El valor sí se puede ajustar.
- */
-function requireMismaFechaSiEsFijo(fila, data) {
-  if (fila.origenConfigId && data.fecha !== undefined && new Date(data.fecha).getTime() !== new Date(fila.fecha).getTime()) {
-    throw new HttpError(409, 'Viene de un fijo: no se le cambia la fecha (volvería a aparecer en la original). Cambia el valor o la configuración del fijo');
-  }
-}
-
-/**
- * Una cuota de una compra a cuotas no cambia de valor, fecha ni dólares por
- * aquí (descuadraría la compra): eso se edita en la compra. Un pago de
- * tarjeta no puede quedar pagado con otra tarjeta de crédito.
- */
-async function requireEdicionCoherente(usuarioId, gasto, data) {
-  requireMismaFechaSiEsFijo(gasto, data);
-  if (gasto.compraId && ['monto', 'fecha', 'montoUsd', 'trm'].some((campo) => data[campo] !== undefined)) {
-    throw new HttpError(409, 'Es una cuota de una compra a cuotas: cambia el valor o las fechas editando la compra');
-  }
+/** Un pago de tarjeta no puede quedar pagado con otra tarjeta de crédito. */
+async function requirePagoTarjetaCoherente(usuarioId, gasto, data) {
   if (gasto.origen === 'pago_tarjeta' && data.metodoPagoId) {
     const metodo = await prisma.metodoPagoPersonal.findFirst({ where: { id: data.metodoPagoId, usuarioId }, select: { tipo: true } });
     if (metodo?.tipo === 'tarjeta_credito') {
@@ -124,26 +114,61 @@ export async function crearGastoPersonal(usuarioId, data) {
   return gasto;
 }
 
+/**
+ * Edita un gasto personal: todo se puede cambiar, en cualquier estado (ver
+ * utils/edicionMovimientos.js). Una cuota de compra o de préstamo cambia
+ * solo esa cuota; un abono a préstamo se vuelve a registrar para que las
+ * cuotas se recalculen; un aporte a ahorro, inversión o meta actualiza su
+ * registro de origen.
+ */
 export async function actualizarGastoPersonal(usuarioId, gastoId, data) {
   await validarReferenciasPropias(usuarioId, data);
   const gasto = await prisma.gastoPersonal.findUnique({ where: { id: gastoId } });
   if (!gasto || gasto.usuarioId !== usuarioId) {
     throw new HttpError(404, 'Gasto no encontrado');
   }
-  requireNoEsDelHogar(gasto);
-  if (gasto.origen === 'pago_tarjeta' && (data.montoUsd !== undefined || data.trm !== undefined)) {
-    throw new HttpError(409, 'Un pago de tarjeta no cambia sus dólares: bórralo y regístralo de nuevo');
-  }
-  await requireEdicionCoherente(usuarioId, gasto, data);
-  await validarDolares(usuarioId, data, gasto);
+  requireEditableComoPersonal(gasto, data);
+  await requirePagoTarjetaCoherente(usuarioId, gasto, data);
+  // Los dólares de un pago de tarjeta son los US$ que cubre, no una compra.
+  if (gasto.origen !== 'pago_tarjeta') await validarDolares(usuarioId, data, gasto);
 
-  const actualizado = await prisma.gastoPersonal.update({
-    where: { id: gastoId },
-    data,
-    include: INCLUDE_GASTO,
-  });
+  let fila = gasto;
+  if (gasto.abonoPrestamoId) fila = await reemplazarAbonoSiCambia(usuarioId, gasto, data);
+
+  const cambios = { ...data, ...datosAlMoverFijo(fila, data), ...datosCuotaPrestamo(fila, data) };
+  const actualizado = await prisma
+    .$transaction(async (tx) => {
+      await sincronizarOrigen(tx, fila, data);
+      return tx.gastoPersonal.update({ where: { id: fila.id }, data: cambios, include: INCLUDE_GASTO });
+    })
+    .catch(traducirChoque);
   await evaluarSiObligatorioPagado(actualizado);
   return actualizado;
+}
+
+/**
+ * Abono a un préstamo: si cambia el valor o la fecha, se quita y se vuelve a
+ * registrar con las funciones del préstamo (recalculan sus cuotas). Devuelve
+ * el movimiento de caja vigente (el nuevo, si se reemplazó).
+ */
+async function reemplazarAbonoSiCambia(usuarioId, gasto, data) {
+  const cambiaMonto = data.monto !== undefined && data.monto !== gasto.monto;
+  const cambiaFecha = data.fecha !== undefined && new Date(data.fecha).getTime() !== new Date(gasto.fecha).getTime();
+  if (!cambiaMonto && !cambiaFecha) return gasto;
+  const abono = await prisma.prestamoAbono.findUnique({ where: { id: gasto.abonoPrestamoId } });
+  const usuario = await prisma.usuario.findUnique({ where: { id: usuarioId } });
+  const metodoPagoId = data.metodoPagoId !== undefined ? data.metodoPagoId : abono.metodoPagoId;
+  const nuevo = { monto: data.monto ?? abono.monto, fecha: data.fecha ?? abono.fecha, modo: abono.modo, metodoPagoId };
+  await eliminarAbono(usuario, abono.prestamoId, abono.id);
+  try {
+    await abonar(usuario, abono.prestamoId, nuevo);
+  } catch (error) {
+    // No se pudo con los datos nuevos (ej. más que el saldo): queda el de antes.
+    await abonar(usuario, abono.prestamoId, { monto: abono.monto, fecha: abono.fecha, modo: abono.modo, metodoPagoId: abono.metodoPagoId });
+    throw error;
+  }
+  const reciente = await prisma.prestamoAbono.findFirst({ where: { prestamoId: abono.prestamoId }, orderBy: { creadoEn: 'desc' } });
+  return prisma.gastoPersonal.findFirst({ where: { abonoPrestamoId: reciente.id, usuarioId } });
 }
 
 /** Un gasto suelto que se puede borrar (o convertir en compra a cuotas): si no, 404/409. */

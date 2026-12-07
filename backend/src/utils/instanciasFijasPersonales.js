@@ -30,10 +30,11 @@ async function generarGastosFijos(usuarioId) {
 
     const existentes = await prisma.gastoPersonal.findMany({
       where: { origenConfigId: config.id },
-      select: { fecha: true },
+      select: { fecha: true, fechaOcurrencia: true },
     });
     // Ya existe si hay una ocurrencia en esa fecha (o, en mensual, en ese mes).
-    const yaExisten = new Set(existentes.map((g) => claveOcurrencia(g.fecha, config.frecuencia)));
+    // Una movida de día cuenta por la fecha a la que corresponde.
+    const yaExisten = new Set(existentes.map((g) => claveOcurrencia(g.fechaOcurrencia ?? g.fecha, config.frecuencia)));
     const nuevas = fechas.filter((f) => !yaExisten.has(claveOcurrencia(f, config.frecuencia)));
     if (!nuevas.length) continue;
 
@@ -89,10 +90,11 @@ async function generarIngresosFijos(usuarioId) {
 
     const existentes = await prisma.ingresoPersonal.findMany({
       where: { origenConfigId: config.id },
-      select: { fecha: true },
+      select: { fecha: true, fechaOcurrencia: true },
     });
     // Ya existe si hay una ocurrencia en esa fecha (o, en mensual, en ese mes).
-    const yaExisten = new Set(existentes.map((i) => claveOcurrencia(i.fecha, config.frecuencia)));
+    // Una movida de día cuenta por la fecha a la que corresponde.
+    const yaExisten = new Set(existentes.map((i) => claveOcurrencia(i.fechaOcurrencia ?? i.fecha, config.frecuencia)));
     const nuevas = fechas.filter((f) => !yaExisten.has(claveOcurrencia(f, config.frecuencia)));
     if (!nuevas.length) continue;
 

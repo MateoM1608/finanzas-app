@@ -352,6 +352,9 @@ model GastoPersonal {
   origenCuadreId String?            @map("origen_cuadre_id")
   monto          Int
   fecha          DateTime
+  // Ocurrencia de un fijo movida de día: la fecha a la que corresponde (el
+  // generador la cuenta como esa y no la vuelve a crear). Null = la misma `fecha`.
+  fechaOcurrencia DateTime? @map("fecha_ocurrencia")
   descripcion    String?
   estado         EstadoPagoPersonal @default(pagado)
   esObligatorio  Boolean            @default(false) @map("es_obligatorio")
@@ -432,6 +435,9 @@ model IngresoPersonal {
   origenConfigId String?               @map("origen_config_id")
   monto          Int
   fecha          DateTime
+  // Ocurrencia de un fijo movida de día: la fecha a la que corresponde (el
+  // generador la cuenta como esa y no la vuelve a crear). Null = la misma `fecha`.
+  fechaOcurrencia DateTime? @map("fecha_ocurrencia")
   descripcion    String?
   estado         EstadoIngresoPersonal @default(recibido)
   metodoPagoId   String?               @map("metodo_pago_id")

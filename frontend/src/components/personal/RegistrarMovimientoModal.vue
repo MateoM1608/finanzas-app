@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue';
 import { crearGasto, actualizarGasto, convertirGastoACompra } from '../../api/gastosPersonales.js';
-import { crearIngreso } from '../../api/ingresosPersonales.js';
+import { crearIngreso, actualizarIngreso } from '../../api/ingresosPersonales.js';
 import { listarCategorias } from '../../api/categoriasPersonales.js';
 import { listarMetodosPago } from '../../api/metodosPagoPersonales.js';
 import {
@@ -17,11 +17,18 @@ import AppModal from '../AppModal.vue';
 import FormField from '../FormField.vue';
 import AlertError from '../AlertError.vue';
 import CamposDolares from './CamposDolares.vue';
+import AppIcon from '../AppIcon.vue';
+import { ORIGEN_MOVIMIENTO } from '../../utils/movimientos.js';
 
 /**
  * Registrar o editar un gasto, ingreso o compra a cuotas personal. Se abre
  * desde cualquier pantalla con stores/registro.js; al guardar avisa con
  * `avisarCambioPersonal()` para que cada pantalla vuelva a cargar.
+ *
+ * Es la única ventana de edición de movimientos personales: todos muestran
+ * los mismos campos. Lo que viene de otra parte (cuota, fijo, préstamo,
+ * ahorro, cuadre…) dice de dónde viene; el pago de un cuadre del hogar lleva
+ * la marca Hogar y no cambia de valor (ya está cuadrado).
  */
 const error = ref('');
 const categorias = ref([]);
@@ -36,6 +43,27 @@ async function cargarCatalogos() {
 }
 
 const editando = computed(() => registro.edicion);
+
+// De dónde viene el movimiento que se edita (null si es suelto o se registra).
+const origenEdicion = computed(() => {
+  const ed = editando.value;
+  if (!ed || ed.tipo === 'compra') return null;
+  const m = ed.registro;
+  const esIngreso = ed.tipo === 'ingreso';
+  const hogar = m.origen === 'liquidacion_hogar' || m.origen === 'pago_hogar';
+  let texto = '';
+  if (m.compraId) texto = `Cuota ${m.numeroCuota}${m.compra ? ` de ${m.compra.numeroCuotas}` : ''} de una compra a cuotas: el cambio aplica solo a esta cuota.`;
+  else if (m.prestamoId) texto = 'Cuota de un préstamo: el cambio aplica solo a esta cuota.';
+  else if (m.abonoPrestamoId) texto = 'Abono a un préstamo: si cambias el valor o la fecha, sus cuotas se recalculan.';
+  else if (m.origenConfigId) texto = `Viene de un ${esIngreso ? 'ingreso' : 'gasto'} fijo: el cambio aplica solo a esta vez.`;
+  else if (m.ahorroTransaccionId || m.inversionMovId || m.metaHogarMovId) texto = `${ORIGEN_MOVIMIENTO[m.origen]?.badge ?? 'Ahorro'}: el cambio también queda allí.`;
+  else if (m.origen === 'liquidacion_hogar') texto = `${esIngreso ? 'Reintegro' : 'Pago'} de un cuadre del hogar ya cerrado: el valor no cambia; lo demás sí.`;
+  else if (ORIGEN_MOVIMIENTO[m.origen]) texto = `${ORIGEN_MOVIMIENTO[m.origen].badge}.`;
+  if (!texto && !hogar) return null;
+  return { texto, hogar, bloqueaMonto: m.origen === 'liquidacion_hogar' };
+});
+// Solo un gasto suelto (o una compra) puede pasar a ser compra a cuotas y al revés.
+const puedeSerCompra = computed(() => !editando.value || editando.value.tipo === 'compra' || (editando.value.tipo === 'gasto' && !origenEdicion.value));
 
 // --- Gasto ---
 const gMonto = ref('');
@@ -133,7 +161,7 @@ function llenarDesdeGasto(gasto) {
   gMetodoPagoId.value = gasto.metodoPagoId ?? '';
   gEsObligatorio.value = Boolean(gasto.esObligatorio);
   gEstado.value = gasto.estado ?? 'pagado';
-  gEnDolares.value = Boolean(gasto.montoUsd);
+  gEnDolares.value = Boolean(gasto.montoUsd) && gasto.origen !== 'pago_tarjeta';
   gUsd.value = gasto.montoUsd ? String(gasto.montoUsd / 100) : '';
   gTrm.value = gasto.trm ? String(gasto.trm) : '';
 }
@@ -176,6 +204,8 @@ function interesCompra(explicito) {
 
 // Al editar, quitar los dólares de algo que los tenía se manda explícito.
 function dolaresEdicion(reg) {
+  // Los US$ de un pago de tarjeta son los que cubre de la deuda: no se tocan aquí.
+  if (reg?.origen === 'pago_tarjeta') return {};
   if (gEnDolares.value) return dolaresGasto();
   return reg?.montoUsd ? { montoUsd: null, trm: null } : {};
 }
@@ -258,6 +288,15 @@ const iCategoriaId = ref('');
 const iMetodoPagoId = ref('');
 const iEstado = ref('recibido');
 
+function llenarDesdeIngreso(ingreso) {
+  iMonto.value = String(ingreso.monto);
+  iFecha.value = String(ingreso.fecha).slice(0, 10);
+  iDescripcion.value = ingreso.descripcion ?? '';
+  iCategoriaId.value = ingreso.categoriaId ?? '';
+  iMetodoPagoId.value = ingreso.metodoPagoId ?? '';
+  iEstado.value = ingreso.estado ?? 'recibido';
+}
+
 function limpiarIngreso() {
   iMonto.value = '';
   iFecha.value = hoyISO();
@@ -268,6 +307,18 @@ function limpiarIngreso() {
 }
 
 async function guardarIngreso() {
+  const ed = editando.value;
+  if (ed?.tipo === 'ingreso') {
+    await actualizarIngreso(ed.registro.id, {
+      monto: Number(iMonto.value),
+      fecha: iFecha.value,
+      descripcion: iDescripcion.value.trim() || null,
+      categoriaId: iCategoriaId.value || null,
+      metodoPagoId: iMetodoPagoId.value || null,
+      estado: iEstado.value,
+    });
+    return;
+  }
   await crearIngreso({
     monto: Number(iMonto.value),
     fecha: iFecha.value,
@@ -297,6 +348,7 @@ watch(
     const ed = registro.edicion;
     if (ed?.tipo === 'gasto') llenarDesdeGasto(ed.registro);
     else if (ed?.tipo === 'compra') llenarDesdeCompra(ed.registro);
+    else if (ed?.tipo === 'ingreso') llenarDesdeIngreso(ed.registro);
     await nextTick();
     llenando = false;
   },
@@ -321,7 +373,7 @@ async function guardar() {
 
 const titulo = computed(() => {
   const ed = editando.value;
-  if (ed) return `Editar ${ed.registro.descripcion || 'gasto'}`;
+  if (ed) return `Editar ${ed.registro.descripcion || (ed.tipo === 'ingreso' ? 'ingreso' : 'gasto')}`;
   return 'Registrar movimiento';
 });
 </script>
@@ -351,6 +403,11 @@ const titulo = computed(() => {
       </button>
     </div>
 
+    <div v-if="origenEdicion" class="mb-4 flex items-start gap-2.5 rounded-xl bg-surface-sunken px-3.5 py-2.5 text-[13px] text-ink-secondary">
+      <span v-if="origenEdicion.hogar" class="badge-accent inline-flex shrink-0 items-center gap-1"><AppIcon name="home" class="h-3.5 w-3.5" /> Hogar</span>
+      <span>{{ origenEdicion.texto }}</span>
+    </div>
+
     <form v-if="registro.tipo === 'gasto'" class="grid grid-cols-1 sm:grid-cols-2 gap-4" @submit.prevent="guardar">
       <p v-if="compraBloqueada" class="sm:col-span-2 rounded-lg bg-warning/10 px-3 py-2 text-[13px] font-medium text-warning">
         Ya marcaste cuotas de esta compra como pagadas: solo se guardan la descripción, la categoría, la cuenta y si es obligatoria.
@@ -360,6 +417,7 @@ const titulo = computed(() => {
         type="number"
         :label="gEnDolares ? 'Valor en pesos (COP)' : 'Monto (COP)'"
         required
+        :disabled="origenEdicion?.bloqueaMonto"
         placeholder="30000"
         :hint="gEnDolares ? 'Sale de los dólares y la tasa; corrígelo si tu banco lo pasó distinto.' : ''"
       />
@@ -409,7 +467,7 @@ const titulo = computed(() => {
         Es un gasto obligatorio
       </label>
 
-      <label class="sm:col-span-2 inline-flex items-center gap-2.5 text-sm text-ink-secondary cursor-pointer">
+      <label v-if="puedeSerCompra" class="sm:col-span-2 inline-flex items-center gap-2.5 text-sm text-ink-secondary cursor-pointer">
         <input v-model="gACuotas" type="checkbox" class="checkbox" :disabled="compraBloqueada" />
         Es una compra a cuotas
       </label>
@@ -505,7 +563,7 @@ const titulo = computed(() => {
     </form>
 
     <form v-else class="grid grid-cols-1 sm:grid-cols-2 gap-4" @submit.prevent="guardar">
-      <FormField v-model="iMonto" type="number" label="Monto (COP)" required placeholder="3000000" />
+      <FormField v-model="iMonto" type="number" label="Monto (COP)" required placeholder="3000000" :disabled="origenEdicion?.bloqueaMonto" />
       <FormField v-model="iFecha" type="date" label="Fecha" required />
       <div class="sm:col-span-2">
         <FormField v-model="iDescripcion" label="Descripción (opcional)" placeholder="Ej. Salario, freelance…" />
@@ -537,7 +595,7 @@ const titulo = computed(() => {
       <div class="sm:col-span-2 flex justify-end gap-2 pt-1">
         <button type="button" class="btn-ghost" @click="cerrarRegistro">Cancelar</button>
         <button type="submit" class="btn-primary" :disabled="guardando">
-          {{ guardando ? 'Guardando…' : 'Agregar ingreso' }}
+          {{ guardando ? 'Guardando…' : editando ? 'Guardar cambios' : 'Agregar ingreso' }}
         </button>
       </div>
     </form>

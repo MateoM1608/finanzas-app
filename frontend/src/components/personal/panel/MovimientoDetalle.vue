@@ -6,12 +6,11 @@ import { eliminarCompraPersonal } from '../../../api/comprasCuotas.js';
 import { confirmar } from '../../../composables/useConfirm.js';
 import { extractErrorMessage } from '../../../api/client.js';
 import { formatCurrency, formatDate, formatUsd } from '../../../utils/format.js';
-import { editarGastoPersonal, editarCompraPersonal } from '../../../stores/registro.js';
+import { editarGastoPersonal, editarIngresoPersonal, editarCompraPersonal } from '../../../stores/registro.js';
 import { useAuthStore } from '../../../stores/auth.js';
 import AppModal from '../../AppModal.vue';
 import AlertError from '../../AlertError.vue';
 import AppIcon from '../../AppIcon.vue';
-import EditarMovimientoModal from '../EditarMovimientoModal.vue';
 import { ORIGEN_MOVIMIENTO, esDelHogar, esDeOtraPantalla, tituloMovimiento } from '../../../utils/movimientos.js';
 import { iconoDeMovimiento, etiquetaGasto } from './movimientosLista.js';
 
@@ -32,7 +31,6 @@ const detalle = ref(props.fila);
 watch(() => props.fila, (f) => (detalle.value = f));
 const error = ref('');
 const ocupado = ref(false);
-const editandoIngreso = ref(null);
 
 const numeroCuota = (g) => g.numeroCuota ?? g.pagoGastoHogar?.numeroCuota ?? 0;
 const cuotasPagadas = (c) => (c?.cuotas ?? []).filter((q) => q.estado === 'pagado').length;
@@ -52,13 +50,12 @@ function volverAlGrupo() {
   grupoAnterior.value = null;
 }
 
-function puedeEditar(tipo, mov) {
-  if (esDelHogar(mov) || esDeOtraPantalla(mov)) return false;
-  if (tipo === 'gasto') return !mov.compraId && mov.origen !== 'pago_tarjeta';
-  return mov.origen !== 'desembolso_prestamo';
-}
+// Todo movimiento personal se edita en la misma ventana. El pago de un gasto
+// del hogar se edita desde ese gasto (regla del hogar).
+const esPagoHogar = (mov) => mov.origen === 'pago_hogar';
+const puedeEditar = (mov) => !esPagoHogar(mov);
+const puedeCambiarEstado = (mov) => !esPagoHogar(mov);
 const puedeEliminar = (mov) => !mov.origenConfigId && !esDelHogar(mov) && !mov.compraId && !esDeOtraPantalla(mov);
-const puedeCambiarEstado = (mov) => !esDelHogar(mov) && !esDeOtraPantalla(mov);
 
 async function onCambiarEstado() {
   const { tipo, mov } = detalle.value;
@@ -129,12 +126,9 @@ async function onEliminarCompra(compra) {
 
 function onEditar() {
   const { tipo, mov } = detalle.value;
-  if (tipo === 'ingreso') {
-    editandoIngreso.value = mov;
-    return;
-  }
   emit('cerrar');
   if (tipo === 'grupo') editarCompraPersonal(mov.compra);
+  else if (tipo === 'ingreso') editarIngresoPersonal(mov);
   else editarGastoPersonal(mov);
 }
 function onEditarCompraDeCuota() {
@@ -142,16 +136,11 @@ function onEditarCompraDeCuota() {
   emit('cerrar');
   if (compra) editarCompraPersonal(compra);
 }
-function onIngresoEditado() {
-  editandoIngreso.value = null;
-  emit('cambio');
-  emit('cerrar');
-}
+
 </script>
 
 <template>
   <AppModal
-    v-if="!editandoIngreso"
     :title="detalle.tipo === 'grupo' ? 'Compra a cuotas' : detalle.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'"
     @close="emit('cerrar')"
   >
@@ -293,11 +282,11 @@ function onIngresoEditado() {
       <p v-if="detalle.mov.pagoGastoHogar?.fechaCobro" class="text-[13px] text-ink-tertiary">
         La tarjeta lo cobra el {{ formatDate(detalle.mov.pagoGastoHogar.fechaCobro) }}: desde ese día entra al saldo y al cuadre del hogar.
       </p>
-      <p v-if="esDelHogar(detalle.mov)" class="text-[13px] text-ink-tertiary">
-        Viene del hogar: se edita en Hogar. Aquí solo eliges con qué cuenta salió o entró (solo lo ves tú).
+      <p v-if="esPagoHogar(detalle.mov)" class="text-[13px] text-ink-tertiary">
+        Es el pago de un gasto del hogar: se edita desde ese gasto en Hogar. Aquí eliges con qué cuenta salió (solo lo ves tú).
       </p>
-      <p v-else-if="esDeOtraPantalla(detalle.mov)" class="text-[13px] text-ink-tertiary">
-        Se maneja desde su propia pantalla (préstamos, inversiones, ahorros o la cuenta).
+      <p v-else-if="detalle.mov.origen === 'liquidacion_hogar'" class="text-[13px] text-ink-tertiary">
+        Viene de un cuadre del hogar ya cerrado: su valor no cambia; lo demás sí.
       </p>
 
       <AlertError :message="error" />
@@ -309,27 +298,17 @@ function onIngresoEditado() {
             <template v-if="detalle.tipo === 'gasto'">{{ detalle.mov.estado === 'pagado' ? 'Marcar pendiente' : 'Marcar pagado' }}</template>
             <template v-else>{{ detalle.mov.estado === 'recibido' ? 'Marcar pendiente' : 'Marcar recibido' }}</template>
           </button>
-          <button v-if="compraDelDetalle" type="button" class="btn-primary flex-1" @click="onEditarCompraDeCuota">
-            <AppIcon name="edit" class="h-4 w-4" /> Editar la compra
-          </button>
-          <button v-else-if="puedeEditar(detalle.tipo, detalle.mov)" type="button" class="btn-primary flex-1" @click="onEditar">
+          <button v-if="puedeEditar(detalle.mov)" type="button" class="btn-primary flex-1" @click="onEditar">
             <AppIcon name="edit" class="h-4 w-4" /> Editar
           </button>
         </div>
+        <button v-if="compraDelDetalle" type="button" class="btn-secondary w-full" @click="onEditarCompraDeCuota">
+          <AppIcon name="edit" class="h-4 w-4" /> Editar la compra completa
+        </button>
         <button v-if="puedeEliminar(detalle.mov)" type="button" class="btn-danger w-full" :disabled="ocupado" @click="onEliminar">
           <AppIcon name="trash" class="h-4 w-4" /> Eliminar
         </button>
       </div>
     </div>
   </AppModal>
-
-  <EditarMovimientoModal
-    v-else
-    tipo="ingreso"
-    :movimiento="editandoIngreso"
-    :categorias="categorias"
-    :metodos="metodos"
-    @cerrar="editandoIngreso = null"
-    @guardado="onIngresoEditado"
-  />
 </template>
