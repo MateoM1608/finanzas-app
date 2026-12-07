@@ -152,8 +152,20 @@ function centrarElegida() {
 // Dos cuadros: el navegador ya hizo su ajuste cuando corre el segundo.
 const centrarLuego = () => requestAnimationFrame(() => requestAnimationFrame(centrarElegida));
 watch(informe, () => nextTick(centrarLuego), { flush: 'post' });
-onMounted(() => window.addEventListener('resize', centrarLuego));
-onBeforeUnmount(() => window.removeEventListener('resize', centrarLuego));
+// Al llegar a la última tarjeta el carrusel ya no puede moverse y Chrome le
+// pasa el gesto a la página: con la página arriba, la parte vertical del
+// dedo se volvía "jalar para recargar" y la página se recargaba. En esta
+// pantalla se apagan los gestos de recargar y de atrás/adelante; el scroll
+// normal sigue igual.
+const RAICES = () => [document.documentElement, document.body];
+onMounted(() => {
+  window.addEventListener('resize', centrarLuego);
+  for (const el of RAICES()) el.style.overscrollBehavior = 'none';
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', centrarLuego);
+  for (const el of RAICES()) el.style.overscrollBehavior = '';
+});
 
 // Al deslizar, la tarjeta que queda al centro pasa a ser la elegida.
 let esperaScroll = null;
