@@ -35,6 +35,8 @@ const categorias = ref([]);
 const metodos = ref([]);
 const categoriasParaGasto = computed(() => categorias.value.filter((c) => c.aplicaA.includes('gasto')));
 const categoriasParaIngreso = computed(() => categorias.value.filter((c) => c.aplicaA.includes('ingreso')));
+// Un ingreso entra a una cuenta, no a una tarjeta de crédito.
+const cuentasDeIngreso = computed(() => metodos.value.filter((m) => m.tipo !== 'tarjeta_credito'));
 
 async function cargarCatalogos() {
   const [c, m] = await Promise.all([listarCategorias(), listarMetodosPago()]);
@@ -579,7 +581,7 @@ const titulo = computed(() => {
         <label class="label" for="i-metodo">Dónde entró (opcional)</label>
         <select id="i-metodo" v-model="iMetodoPagoId" class="field">
           <option value="">Sin definir</option>
-          <option v-for="m in metodos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+          <option v-for="m in cuentasDeIngreso" :key="m.id" :value="m.id">{{ m.nombre }}</option>
         </select>
       </div>
       <div class="sm:col-span-2">

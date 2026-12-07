@@ -18,8 +18,18 @@ export async function listarIngresosPersonales(usuarioId) {
   });
 }
 
+/** Un ingreso entra a una cuenta, no a una tarjeta de crédito. */
+async function requireCuentaDeIngreso(metodoPagoId) {
+  if (!metodoPagoId) return;
+  const metodo = await prisma.metodoPagoPersonal.findUnique({ where: { id: metodoPagoId }, select: { tipo: true } });
+  if (metodo?.tipo === 'tarjeta_credito') {
+    throw new HttpError(400, 'Un ingreso no entra a una tarjeta de crédito: elige una cuenta');
+  }
+}
+
 export async function crearIngresoPersonal(usuarioId, data) {
   await validarReferenciasPropias(usuarioId, data);
+  await requireCuentaDeIngreso(data.metodoPagoId);
   return prisma.ingresoPersonal.create({
     data: { ...data, usuarioId },
     include: INCLUDE_INGRESO,
@@ -48,6 +58,7 @@ export async function actualizarIngresoPersonal(usuarioId, ingresoId, data) {
     throw new HttpError(404, 'Ingreso no encontrado');
   }
   requireEditableComoPersonal(ingreso, data);
+  await requireCuentaDeIngreso(data.metodoPagoId);
   const cambios = { ...data, ...datosAlMoverFijo(ingreso, data) };
   return prisma
     .$transaction(async (tx) => {

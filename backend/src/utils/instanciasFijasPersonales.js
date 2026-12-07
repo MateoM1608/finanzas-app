@@ -107,6 +107,7 @@ async function generarIngresosFijos(usuarioId) {
         descripcion: config.nombre,
         estado: config.modo === 'automatico' ? 'recibido' : 'pendiente',
         categoriaId: config.categoriaId,
+        metodoPagoId: config.metodoPagoIdDefault,
         origen: 'app',
       })),
       skipDuplicates: true,

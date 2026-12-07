@@ -252,6 +252,7 @@ model MetodoPagoPersonal {
   usuario              Usuario                    @relation(fields: [usuarioId], references: [id])
   gastos               GastoPersonal[]
   gastosFijosConfig    GastoFijoConfig[]
+  ingresosFijosConfig  IngresoFijoConfig[]
   ingresos             IngresoPersonal[]
   comprasPersonales    CompraCuotasPersonal[]
   comprasHogar         CompraCuotasHogar[]
@@ -330,11 +331,14 @@ model IngresoFijoConfig {
   generarDesde DateTime?        @map("generar_desde")
   modo         ModoFijoPersonal
   categoriaId  String?          @map("categoria_id")
+  // A qué cuenta entra cada ocurrencia (como el método de un gasto fijo).
+  metodoPagoIdDefault String?   @map("metodo_pago_id_default")
   activo       Boolean          @default(true)
   creadoEn     DateTime         @default(now()) @map("creado_en")
 
   usuario    Usuario            @relation(fields: [usuarioId], references: [id])
   categoria  CategoriaPersonal? @relation(fields: [categoriaId], references: [id])
+  metodoPagoDefault MetodoPagoPersonal? @relation(fields: [metodoPagoIdDefault], references: [id])
   instancias IngresoPersonal[]
 
   @@index([usuarioId])

@@ -8,6 +8,7 @@ export const crearIngresoFijoSchema = z.object({
   fechaInicio: fechaApp,
   modo: z.enum(['automatico', 'manual']),
   categoriaId: z.string().uuid().nullable().optional(),
+  metodoPagoIdDefault: z.string().uuid().nullable().optional(),
 });
 
 export const actualizarIngresoFijoSchema = z.object({
@@ -16,6 +17,7 @@ export const actualizarIngresoFijoSchema = z.object({
   frecuencia: z.enum(['semanal', 'quincenal', 'mensual']).optional(),
   modo: z.enum(['automatico', 'manual']).optional(),
   categoriaId: z.string().uuid().nullable().optional(),
+  metodoPagoIdDefault: z.string().uuid().nullable().optional(),
   activo: z.boolean().optional(),
   // Desde cuándo generar al reactivarlo o cambiarle la frecuencia (por defecto, hoy).
   generarDesde: fechaApp.optional(),

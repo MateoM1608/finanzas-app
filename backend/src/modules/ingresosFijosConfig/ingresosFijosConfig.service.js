@@ -19,8 +19,18 @@ export function listarIngresosFijos(usuarioActual) {
   });
 }
 
+/** Un ingreso entra a una cuenta, no a una tarjeta de crédito. */
+async function requireCuentaDeIngreso(metodoPagoId) {
+  if (!metodoPagoId) return;
+  const metodo = await prisma.metodoPagoPersonal.findUnique({ where: { id: metodoPagoId }, select: { tipo: true } });
+  if (metodo?.tipo === 'tarjeta_credito') {
+    throw new HttpError(400, 'Un ingreso no entra a una tarjeta de crédito: elige una cuenta');
+  }
+}
+
 export async function crearIngresoFijo(usuarioActual, data) {
   await validarReferenciasPropias(usuarioActual.id, data);
+  await requireCuentaDeIngreso(data.metodoPagoIdDefault);
   return prisma.ingresoFijoConfig.create({
     data: { ...data, usuarioId: usuarioActual.id },
   });
@@ -29,9 +39,21 @@ export async function crearIngresoFijo(usuarioActual, data) {
 export async function actualizarIngresoFijo(usuarioActual, id, data) {
   await validarReferenciasPropias(usuarioActual.id, data);
   const actual = await requireConfigDelUsuario(usuarioActual.id, id);
+  await requireCuentaDeIngreso(data.metodoPagoIdDefault);
   // Al reactivarlo o cambiarle la frecuencia solo se generan ocurrencias
   // desde hoy (o la fecha que se elija), no las del tiempo en que estuvo apagado.
-  return prisma.ingresoFijoConfig.update({ where: { id }, data: datosEdicionFijo(actual, data, hoyUTC()) });
+  return prisma.$transaction(async (tx) => {
+    const editado = await tx.ingresoFijoConfig.update({ where: { id }, data: datosEdicionFijo(actual, data, hoyUTC()) });
+    // La cuenta nueva también llega a las ocurrencias anteriores que no tenían
+    // ninguna; las que ya tienen una (elegida a mano) no se tocan.
+    if (data.metodoPagoIdDefault && data.metodoPagoIdDefault !== actual.metodoPagoIdDefault) {
+      await tx.ingresoPersonal.updateMany({
+        where: { origenConfigId: id, usuarioId: usuarioActual.id, metodoPagoId: null },
+        data: { metodoPagoId: data.metodoPagoIdDefault },
+      });
+    }
+    return editado;
+  });
 }
 
 export async function eliminarIngresoFijo(usuarioActual, id) {

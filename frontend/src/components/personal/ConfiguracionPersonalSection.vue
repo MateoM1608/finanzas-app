@@ -397,6 +397,9 @@ async function onGuardarEditarGastoFijo(config) {
 }
 
 // --- Ingresos fijos ---
+// Un ingreso entra a una cuenta, no a una tarjeta de crédito.
+const cuentasDeIngreso = computed(() => metodos.value.filter((m) => m.tipo !== 'tarjeta_credito'));
+const nombreCuenta = (id) => metodos.value.find((m) => m.id === id)?.nombre ?? null;
 const inf = reactive({
   nombre: '',
   monto: '',
@@ -404,6 +407,7 @@ const inf = reactive({
   fechaInicio: hoyISO(),
   modo: 'automatico',
   categoriaId: '',
+  metodoPagoIdDefault: '',
 });
 const creandoIngresoFijo = ref(false);
 
@@ -418,11 +422,13 @@ async function onCrearIngresoFijo() {
       fechaInicio: inf.fechaInicio,
       modo: inf.modo,
       categoriaId: inf.categoriaId || undefined,
+      metodoPagoIdDefault: inf.metodoPagoIdDefault || undefined,
     });
     ingresosFijos.value = [...ingresosFijos.value, nuevo];
     inf.nombre = '';
     inf.monto = '';
     inf.categoriaId = '';
+    inf.metodoPagoIdDefault = '';
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {
@@ -465,6 +471,7 @@ const editInf = reactive({
   frecuencia: 'mensual',
   modo: 'automatico',
   categoriaId: '',
+  metodoPagoIdDefault: '',
 });
 
 function onEditarIngresoFijo(config) {
@@ -474,6 +481,7 @@ function onEditarIngresoFijo(config) {
   editInf.frecuencia = config.frecuencia;
   editInf.modo = config.modo;
   editInf.categoriaId = config.categoriaId || '';
+  editInf.metodoPagoIdDefault = config.metodoPagoIdDefault || '';
 }
 
 function onCancelarEditarIngresoFijo() {
@@ -490,6 +498,7 @@ async function onGuardarEditarIngresoFijo(config) {
       frecuencia: editInf.frecuencia,
       modo: editInf.modo,
       categoriaId: editInf.categoriaId || null,
+      metodoPagoIdDefault: editInf.metodoPagoIdDefault || null,
     });
     const idx = ingresosFijos.value.findIndex((c) => c.id === config.id);
     ingresosFijos.value[idx] = actualizado;
@@ -1036,6 +1045,13 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
               <option v-for="c in categoriasParaIngreso" :key="c.id" :value="c.id">{{ c.nombre }}</option>
             </select>
           </div>
+          <div>
+            <label class="label" for="cfg-inf-metodo">Dónde entra (opcional)</label>
+            <select id="cfg-inf-metodo" v-model="inf.metodoPagoIdDefault" class="field">
+              <option value="">Sin definir</option>
+              <option v-for="m in cuentasDeIngreso" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+            </select>
+          </div>
           <div class="sm:col-span-2 flex justify-end">
             <button type="submit" class="btn-primary w-full sm:w-auto" :disabled="creandoIngresoFijo">
               <AppIcon name="plus" class="h-4 w-4" />
@@ -1073,7 +1089,15 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
                     <option v-for="cat in categoriasParaIngreso" :key="cat.id" :value="cat.id">{{ cat.nombre }}</option>
                   </select>
                 </div>
+                <div>
+                  <label class="label" for="cfg-editInf-metodo">Dónde entra</label>
+                  <select id="cfg-editInf-metodo" v-model="editInf.metodoPagoIdDefault" class="field">
+                    <option value="">Sin definir</option>
+                    <option v-for="m in cuentasDeIngreso" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+                  </select>
+                </div>
               </div>
+              <p class="text-[13px] text-ink-tertiary">Al elegir la cuenta, también se pone en los ingresos anteriores de este fijo que no tenían ninguna.</p>
               <div class="flex items-center justify-end gap-2">
                 <button class="btn-ghost btn-sm" @click="onCancelarEditarIngresoFijo">Cancelar</button>
                 <button
@@ -1091,7 +1115,8 @@ const categoriasParaAhorro = computed(() => categorias.value.filter((c) => c.apl
                 <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span class="text-[13px] text-ink-tertiary">
                     <span class="text-positive">{{ formatCurrency(c.monto) }}</span> ·
-                    <span class="capitalize">{{ c.frecuencia }}</span>
+                    <span class="capitalize">{{ c.frecuencia }}</span> ·
+                    {{ nombreCuenta(c.metodoPagoIdDefault) ? `entra a ${nombreCuenta(c.metodoPagoIdDefault)}` : 'sin cuenta' }}
                   </span>
                   <span :class="c.modo === 'automatico' ? 'badge-accent' : 'badge-neutral'">
                     {{ c.modo === 'automatico' ? 'Automático' : 'Manual' }}
