@@ -45,7 +45,12 @@ async function cargarMetodos() {
 }
 const metodoId = ref('');
 const mes = ref(hoyISO().slice(0, 7));
-const informe = ref(null);
+// El informe va con el id del método al que pertenece: al cambiar de método
+// el detalle no puede dibujar la tarjeta nueva con el informe de la anterior
+// (una cuenta no trae `tarjeta`, y ese error de dibujo dejaba la pantalla en
+// negro un instante en el celular).
+const informeCargado = ref(null); // { id, datos }
+const informe = computed(() => (informeCargado.value?.id === metodoId.value ? informeCargado.value.datos : null));
 const cargando = ref(true);
 const error = ref('');
 
@@ -67,10 +72,13 @@ const vista = ref('tarjeta');
 const esTarjeta = computed(() => metodo.value?.tipo === 'tarjeta_credito');
 
 async function cargarInforme() {
-  if (!metodoId.value) return;
+  const id = metodoId.value;
+  if (!id) return;
   error.value = '';
   try {
-    informe.value = await obtenerInformeMetodo(metodoId.value, mes.value);
+    const datos = await obtenerInformeMetodo(id, mes.value);
+    // Si mientras tanto se eligió otro, esta respuesta ya no sirve.
+    if (id === metodoId.value) informeCargado.value = { id, datos };
   } catch (e) {
     error.value = extractErrorMessage(e);
   }
@@ -137,10 +145,18 @@ const alTocar = () => {
   marcarGesto();
 };
 const alSoltar = () => (dedoEncima = false);
+// Momento del último movimiento del carrusel: mientras se mueve (dedo,
+// inercia o el ajuste del snap) no se le corrige nada.
+let ultimoMovimiento = 0;
 function centrarElegida() {
   const c = carrusel.value;
   const el = c?.querySelector(`[data-metodo="${metodoId.value}"]`);
   if (!el || dedoEncima) return;
+  const quieto = Date.now() - ultimoMovimiento;
+  if (quieto < 300) {
+    setTimeout(centrarElegida, 300 - quieto);
+    return;
+  }
   const caja = c.getBoundingClientRect();
   const tarjeta = el.getBoundingClientRect();
   const desvio = tarjeta.left + tarjeta.width / 2 - (caja.left + caja.width / 2);
@@ -151,34 +167,28 @@ function centrarElegida() {
 }
 // Dos cuadros: el navegador ya hizo su ajuste cuando corre el segundo.
 const centrarLuego = () => requestAnimationFrame(() => requestAnimationFrame(centrarElegida));
-watch(informe, () => nextTick(centrarLuego), { flush: 'post' });
-// Al llegar a la última tarjeta el carrusel ya no puede moverse y Chrome le
-// pasa el gesto a la página: con la página arriba, la parte vertical del
-// dedo se volvía "jalar para recargar" y la página se recargaba. En esta
-// pantalla se apagan los gestos de recargar y de atrás/adelante; el scroll
-// normal sigue igual.
-const RAICES = () => [document.documentElement, document.body];
-onMounted(() => {
-  window.addEventListener('resize', centrarLuego);
-  for (const el of RAICES()) el.style.overscrollBehavior = 'none';
-});
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', centrarLuego);
-  for (const el of RAICES()) el.style.overscrollBehavior = '';
-});
+// Solo cuando llega el informe (no cuando se vacía al elegir otra).
+watch(informe, (nuevo) => nuevo && nextTick(centrarLuego), { flush: 'post' });
+onMounted(() => window.addEventListener('resize', centrarLuego));
+onBeforeUnmount(() => window.removeEventListener('resize', centrarLuego));
 
 // Al deslizar, la tarjeta que queda al centro pasa a ser la elegida.
 let esperaScroll = null;
 function alDeslizar() {
+  ultimoMovimiento = Date.now();
   if (!deslizaUsuario) return;
   clearTimeout(esperaScroll);
   esperaScroll = setTimeout(() => {
     const c = carrusel.value;
     if (!c) return;
-    const centro = c.scrollLeft + c.clientWidth / 2;
+    // Con medidas en pantalla: offsetLeft se mide desde otro contenedor y en
+    // el borde elegía la penúltima en vez de la última.
+    const caja = c.getBoundingClientRect();
+    const centro = caja.left + caja.width / 2;
     let mejor = null;
     for (const el of c.querySelectorAll('[data-metodo]')) {
-      const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - centro);
+      const r = el.getBoundingClientRect();
+      const d = Math.abs(r.left + r.width / 2 - centro);
       if (!mejor || d < mejor.d) mejor = { d, id: el.dataset.metodo };
     }
     if (mejor && mejor.id !== metodoId.value) metodoId.value = mejor.id;
@@ -621,6 +631,8 @@ async function onRegistrarPago() {
             </section>
           </div>
         </template>
+        <!-- Mientras llega el informe de la elegida -->
+        <div v-else-if="metodo && !error" class="h-48 animate-pulse rounded-2xl bg-surface-sunken" aria-busy="true" />
       </template>
     </div>
 
