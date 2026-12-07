@@ -7,6 +7,7 @@ import { sincronizarPagoCuota, sincronizarPagoGasto } from '../../utils/movimien
 import { validarMetodoDelPagador, ocultarMetodoAjeno } from '../../utils/metodoPagoPrivado.js';
 import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.service.js';
 import { requireHogarId, requirePermisoEdicion } from '../../utils/permisosHogar.js';
+import { abonar, eliminarAbono } from '../prestamos/prestamos.service.js';
 
 const INCLUDE_GASTO = {
   compra: { select: { id: true, numeroCuotas: true, modoCobro: true } },
@@ -68,6 +69,14 @@ export async function listarGastosVariables(usuarioActual) {
   return gastos.map((g) => ocultarMetodoAjeno(g, usuarioActual));
 }
 
+/** Un gasto del hogar por id (cualquier tipo: suelto, cuota de compra o de préstamo), para editarlo. */
+export async function obtenerGastoVariable(usuarioActual, gastoId) {
+  const hogarId = requireHogarId(usuarioActual);
+  const gasto = await prisma.gastoVariablePareja.findUnique({ where: { id: gastoId }, include: INCLUDE_GASTO });
+  if (!gasto || gasto.hogarId !== hogarId) throw new HttpError(404, 'Gasto no encontrado');
+  return ocultarMetodoAjeno(gasto, usuarioActual);
+}
+
 export async function crearGastoVariable(usuarioActual, data) {
   const hogarId = requireHogarId(usuarioActual);
   requirePermisoEdicion(usuarioActual);
@@ -105,60 +114,63 @@ export async function crearGastoVariable(usuarioActual, data) {
   return ocultarMetodoAjeno(creado, usuarioActual);
 }
 
+/**
+ * Lo que mueve plata en un gasto del hogar: valor, quién pagó y reparto. Un
+ * gasto ya cuadrado no los cambia (el cuadre ya se cerró con ellos); lo demás
+ * (nombre, fecha, categoría, cuenta) sí.
+ */
+function requireSinCambioDePlata(gasto, data) {
+  const cambiaValor = data.valorTotal !== undefined && data.valorTotal !== gasto.valorTotal;
+  const cambiaPagador = data.pagoUsuarioId !== undefined && data.pagoUsuarioId !== gasto.pagoUsuarioId;
+  const clave = (lista) => JSON.stringify([...lista].map((r) => [r.usuarioId, r.monto]).sort());
+  const cambiaReparto = data.repartos !== undefined && clave(data.repartos) !== clave(gasto.repartos);
+  if (cambiaValor || cambiaPagador || cambiaReparto) {
+    throw new HttpError(409, 'Ya está cuadrado: el valor, quién pagó y el reparto no cambian');
+  }
+}
+
+/**
+ * Edita cualquier gasto del hogar, en cualquier estado: gasto suelto, cuota
+ * de una compra a cuotas o de un préstamo del hogar. En el cuadre en curso
+ * también (el borrador vuelve a leer su valor). Ya cuadrado, no cambia lo que
+ * mueve plata. Un abono a préstamo que cambia de valor o fecha se vuelve a
+ * registrar para recalcular las cuotas.
+ */
 export async function actualizarGastoVariable(usuarioActual, gastoId, data) {
   const hogarId = requireHogarId(usuarioActual);
   requirePermisoEdicion(usuarioActual);
-  const gasto = await requireGastoDelHogar(hogarId, gastoId);
-  if (gasto.compraId) {
-    throw new HttpError(409, 'Es una cuota de una compra a cuotas — elimina la compra y vuelve a crearla para cambiarla');
+  const gasto = await prisma.gastoVariablePareja.findUnique({ where: { id: gastoId }, include: { repartos: true } });
+  if (!gasto || gasto.hogarId !== hogarId) {
+    throw new HttpError(404, 'Gasto no encontrado');
   }
-  // La categoría no mueve plata: se puede cambiar aunque el gasto ya esté en
-  // un cuadre o cuadrado. (Un PATCH vacío no entra aquí: borraría la categoría.)
-  const campos = Object.keys(data);
-  if (campos.length && campos.every((k) => k === 'categoriaId')) {
-    const categoriaId = await validarCategoriaHogar(hogarId, data.categoriaId ?? null, gasto.categoriaId);
-    const conCategoria = await prisma.gastoVariablePareja.update({
-      where: { id: gastoId },
-      data: { categoriaId },
-      include: INCLUDE_GASTO,
-    });
-    return ocultarMetodoAjeno(conCategoria, usuarioActual);
-  }
-  if (gasto.estado === 'cuadrado') {
-    throw new HttpError(409, 'Este gasto ya se cuadró y no se puede editar');
-  }
-  if (gasto.estado === 'en_cuadre') {
-    throw new HttpError(
-      409,
-      'Este gasto está en el cuadre en curso — desmárcalo del cuadre para poder editarlo',
-    );
-  }
+  if (gasto.estado === 'cuadrado') requireSinCambioDePlata(gasto, data);
   if (data.pagoUsuarioId) {
     await validarMiembroDelHogar(hogarId, data.pagoUsuarioId);
   }
+  const vigente = gasto.abonoPrestamoId ? await reemplazarAbonoSiCambia(usuarioActual, gasto, data) : gasto;
+  const id = vigente.id;
 
   // Si cambia quien pagó, el método del pagador anterior se quita; solo el
   // pagador puede poner el suyo.
-  const pagadorFinal = data.pagoUsuarioId ?? gasto.pagoUsuarioId;
+  const pagadorFinal = data.pagoUsuarioId ?? vigente.pagoUsuarioId;
   let metodoPagoId;
   if (data.metodoPagoId !== undefined) {
     metodoPagoId = await validarMetodoDelPagador(usuarioActual, pagadorFinal, data.metodoPagoId);
-  } else if (pagadorFinal !== gasto.pagoUsuarioId) {
+  } else if (pagadorFinal !== vigente.pagoUsuarioId) {
     metodoPagoId = null;
   }
   const categoriaId =
-    data.categoriaId === undefined ? undefined : await validarCategoriaHogar(hogarId, data.categoriaId, gasto.categoriaId);
-  const valorTotalFinal = data.valorTotal ?? gasto.valorTotal;
-  const fechaFinal = data.fecha ?? gasto.fecha;
-  const debeRecalcularReparto =
-    data.valorTotal !== undefined || data.repartos !== undefined || data.fecha !== undefined;
+    data.categoriaId === undefined ? undefined : await validarCategoriaHogar(hogarId, data.categoriaId, vigente.categoriaId);
+  const valorTotalFinal = data.valorTotal ?? vigente.valorTotal;
+  const fechaFinal = data.fecha ?? vigente.fecha;
+  const debeRecalcularReparto = gasto.estado !== 'cuadrado' && (data.valorTotal !== undefined || data.repartos !== undefined);
   const nuevosRepartos = debeRecalcularReparto
     ? await resolverRepartos(hogarId, valorTotalFinal, data.repartos, fechaFinal)
     : null;
 
   const actualizado = await prisma.$transaction(async (tx) => {
     await tx.gastoVariablePareja.update({
-      where: { id: gastoId },
+      where: { id },
       data: {
         metodoPagoId,
         categoriaId,
@@ -171,17 +183,42 @@ export async function actualizarGastoVariable(usuarioActual, gastoId, data) {
     });
 
     if (nuevosRepartos) {
-      await tx.gastoVariableParejaReparto.deleteMany({ where: { gastoId } });
+      await tx.gastoVariableParejaReparto.deleteMany({ where: { gastoId: id } });
       await tx.gastoVariableParejaReparto.createMany({
-        data: nuevosRepartos.map((r) => ({ gastoId, usuarioId: r.usuarioId, monto: r.monto })),
+        data: nuevosRepartos.map((r) => ({ gastoId: id, usuarioId: r.usuarioId, monto: r.monto })),
       });
     }
 
-    await sincronizarPagoGasto(tx, gastoId);
-    return tx.gastoVariablePareja.findUnique({ where: { id: gastoId }, include: INCLUDE_GASTO });
+    await sincronizarPagoGasto(tx, id);
+    return tx.gastoVariablePareja.findUnique({ where: { id }, include: INCLUDE_GASTO });
   });
   await registrarActividad(usuarioActual, { tipo: 'gasto_variable', descripcion: `editó ${actualizado.item}`, monto: actualizado.valorTotal, avisar: 'nadie' });
   return ocultarMetodoAjeno(actualizado, usuarioActual);
+}
+
+/** Abono a un préstamo del hogar con otro valor o fecha: se quita y se vuelve a registrar. */
+async function reemplazarAbonoSiCambia(usuarioActual, gasto, data) {
+  const cambiaMonto = data.valorTotal !== undefined && data.valorTotal !== gasto.valorTotal;
+  const cambiaFecha = data.fecha !== undefined && new Date(data.fecha).getTime() !== new Date(gasto.fecha).getTime();
+  if (!cambiaMonto && !cambiaFecha) return gasto;
+  const abono = await prisma.prestamoAbono.findUnique({ where: { id: gasto.abonoPrestamoId } });
+  const antes = { monto: abono.monto, fecha: abono.fecha, modo: abono.modo, metodoPagoId: abono.metodoPagoId, pagoUsuarioId: abono.pagoUsuarioId ?? undefined };
+  const nuevo = {
+    ...antes,
+    monto: data.valorTotal ?? abono.monto,
+    fecha: data.fecha ?? abono.fecha,
+    pagoUsuarioId: data.pagoUsuarioId ?? antes.pagoUsuarioId,
+    metodoPagoId: data.metodoPagoId !== undefined ? data.metodoPagoId : abono.metodoPagoId,
+  };
+  await eliminarAbono(usuarioActual, abono.prestamoId, abono.id);
+  try {
+    await abonar(usuarioActual, abono.prestamoId, nuevo);
+  } catch (error) {
+    await abonar(usuarioActual, abono.prestamoId, antes);
+    throw error;
+  }
+  const reciente = await prisma.prestamoAbono.findFirst({ where: { prestamoId: abono.prestamoId }, orderBy: { creadoEn: 'desc' } });
+  return prisma.gastoVariablePareja.findFirst({ where: { abonoPrestamoId: reciente.id } });
 }
 
 export async function eliminarGastoVariable(usuarioActual, gastoId) {

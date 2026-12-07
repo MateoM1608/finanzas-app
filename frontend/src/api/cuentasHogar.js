@@ -11,3 +11,11 @@ export function pagarCuota(id, payload) {
 export function deshacerPagoCuota(id) {
   return api.post(`/api/cuentas-hogar/${id}/deshacer-pago`).then((r) => r.data.cuota);
 }
+
+export function editarCuotaCuenta(id, payload) {
+  return api.patch(`/api/cuentas-hogar/${id}`, payload).then((r) => r.data.cuota);
+}
+
+export function obtenerCuotaCuenta(id) {
+  return api.get(`/api/cuentas-hogar/${id}`).then((r) => r.data.cuota);
+}

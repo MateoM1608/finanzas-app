@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { api, extractErrorMessage } from '../../../api/client.js';
 import { listarCategoriasHogar } from '../../../api/categoriasHogar.js';
 import { listarMiembros } from '../../../api/hogares.js';
@@ -14,6 +14,8 @@ import AppModal from '../../AppModal.vue';
 import AlertError from '../../AlertError.vue';
 import AppIcon from '../../AppIcon.vue';
 import PanelVariablesSection from '../PanelVariablesSection.vue';
+import { obtenerGastoVariable } from '../../../api/gastosVariables.js';
+import { obtenerCuotaCuenta } from '../../../api/cuentasHogar.js';
 
 /**
  * Pestaña Gastos del Panel del hogar: todo lo que gastó el hogar —gastos
@@ -179,8 +181,35 @@ function editar() {
   const f = detalle.value;
   detalle.value = null;
   if (f.tipo === 'gasto') formulario.value?.abrirEdicion(f.registro);
+  else if (f.tipo === 'cuenta') formulario.value?.abrirEdicionCuenta(f.registro);
   else if (f.tipo === 'compra') formulario.value?.abrirEdicionCompra(f.registro);
 }
+// Una cuota de una compra se edita sola, en la misma ventana.
+function editarCuota(q) {
+  const compra = detalle.value.registro;
+  detalle.value = null;
+  formulario.value?.abrirEdicion({ ...q, compra: { id: compra.id, numeroCuotas: compra.numeroCuotas } });
+}
+
+// Desde Movimientos (el pago de un gasto del hogar): /hogar?editar=gasto:<id> o cuenta:<id>
+// abre su edición aquí, con la regla del hogar.
+const router = useRouter();
+watch(
+  () => route.query.editar,
+  async (pedido) => {
+    if (!pedido) return;
+    const [clase, id] = String(pedido).split(':');
+    router.replace({ query: { ...route.query, editar: undefined } });
+    await nextTick();
+    try {
+      if (clase === 'cuenta') formulario.value?.abrirEdicionCuenta(await obtenerCuotaCuenta(id));
+      else formulario.value?.abrirEdicion(await obtenerGastoVariable(id));
+    } catch (e) {
+      error.value = extractErrorMessage(e);
+    }
+  },
+  { immediate: true },
+);
 async function eliminar() {
   const f = detalle.value;
   const ok = f.tipo === 'gasto' ? await formulario.value?.onEliminar(f.registro) : await formulario.value?.onEliminarCompra(f.registro);
@@ -391,6 +420,7 @@ defineExpose({ recargar: cargar, agregar: () => formulario.value?.abrirNuevo() }
               </span>
               <span class="flex shrink-0 items-center gap-2">
                 <span class="font-semibold text-ink-primary">{{ formatCurrency(q.valorTotal) }}</span>
+                <button v-if="puedeEditar" type="button" class="btn-icon !p-1.5" :aria-label="`Editar la cuota ${q.numeroCuota}`" @click="editarCuota(q)"><AppIcon name="edit" class="h-4 w-4" /></button>
                 <button v-if="puedeEditar && q.estado === 'por_pagar' && detalle.registro.modoCobro === 'manual'" type="button" class="btn-secondary btn-sm" @click="pagarCuota(q)">Lo pagué</button>
                 <button v-else-if="puedeEditar && q.estado === 'pagado' && detalle.registro.modoCobro === 'manual'" type="button" class="btn-ghost btn-sm" @click="deshacerCuota(q)">Deshacer</button>
                 <span v-else :class="q.estado === 'por_pagar' ? 'badge-neutral' : q.estado === 'cuadrado' ? 'badge-positive' : 'badge-warning'">
@@ -412,13 +442,12 @@ defineExpose({ recargar: cargar, agregar: () => formulario.value?.abrirNuevo() }
         </dl>
 
         <p v-if="detalle.estado === 'en_tarjeta'" class="text-[13px] text-ink-tertiary">Entra al saldo y al cuadre el día en que la tarjeta lo cobra.</p>
-        <p v-if="detalle.tipo === 'cuenta'" class="text-[13px] text-ink-tertiary">Las cuentas fijas se pagan y se deshacen en Cuentas fijas.</p>
-
         <div class="space-y-2">
+          <!-- Se edita todo en cualquier estado; ya cuadrado, el valor no cambia (lo dice la ventana). -->
+          <button v-if="puedeEditar" type="button" class="btn-primary w-full" @click="editar">
+            <AppIcon name="edit" class="h-4 w-4" /> {{ detalle.tipo === 'compra' ? 'Editar compra' : 'Editar' }}
+          </button>
           <template v-if="detalle.tipo !== 'cuenta' && puedeEditar && detalle.estado !== 'cuadrado'">
-            <button v-if="detalle.tipo === 'compra' || ['pagado', 'en_tarjeta'].includes(detalle.estado)" type="button" class="btn-primary w-full" @click="editar">
-              <AppIcon name="edit" class="h-4 w-4" /> {{ detalle.tipo === 'compra' ? 'Editar compra' : 'Editar' }}
-            </button>
             <button
               v-if="detalle.tipo === 'gasto' ? ['pagado', 'en_tarjeta'].includes(detalle.estado) : !detalle.registro.cuotas.some((q) => q.estado === 'cuadrado')"
               type="button"
@@ -429,7 +458,7 @@ defineExpose({ recargar: cargar, agregar: () => formulario.value?.abrirNuevo() }
             </button>
           </template>
           <router-link v-if="detalle.tipo === 'cuenta'" :to="{ name: 'hogar-seccion', params: { seccion: 'cuentas' } }" class="btn-secondary w-full">Ver Cuentas fijas</router-link>
-          <p v-if="detalle.estado === 'cuadrado'" class="text-center text-[13px] text-ink-tertiary">Ya entró en un cuadre cerrado: no se cambia.</p>
+          <p v-if="detalle.estado === 'cuadrado'" class="text-center text-[13px] text-ink-tertiary">Ya entró en un cuadre cerrado: el valor no cambia; lo demás sí.</p>
         </div>
       </div>
     </AppModal>

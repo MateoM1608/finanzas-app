@@ -180,3 +180,95 @@ export async function deshacerPagoCuota(usuarioActual, cuotaId) {
     return r;
   });
 }
+
+/**
+ * Edita una cuota de cuenta fija con la regla del hogar. Por pagar: el valor
+ * esperado. Pagada (también en el cuadre en curso): valor, quién pagó, fecha
+ * de pago, cuenta y reparto. Ya cuadrada: lo que mueve plata (valor, quién
+ * pagó, reparto) no cambia; la fecha de pago y la cuenta sí. La fecha de la
+ * cuota es la del calendario de la cuenta: se cambia editando la cuenta.
+ */
+export async function editarCuota(usuarioActual, cuotaId, data) {
+  const hogarId = requireHogarId(usuarioActual);
+  requirePermisoEdicion(usuarioActual);
+  const cuota = await prisma.gastoRecurrenteInstancia.findUnique({
+    where: { id: cuotaId },
+    include: { concepto: true, repartos: true },
+  });
+  if (!cuota || cuota.concepto.hogarId !== hogarId) {
+    throw new HttpError(404, 'Cuota no encontrada');
+  }
+
+  if (cuota.estado === 'por_pagar') {
+    const sobra = Object.keys(data).filter((k) => k !== 'monto');
+    if (sobra.length) throw new HttpError(409, 'Esta cuota todavía no se ha pagado: márcala como pagada para indicar quién y cuándo');
+    const editada = await prisma.gastoRecurrenteInstancia.update({ where: { id: cuotaId }, data: { monto: data.monto }, include: INCLUDE_CUOTA });
+    return ocultarMetodoAjeno(editada, usuarioActual);
+  }
+
+  const clave = (lista) => JSON.stringify([...lista].map((r) => [r.usuarioId, r.monto]).sort());
+  if (cuota.estado === 'cuadrado') {
+    const cambiaPlata =
+      (data.monto !== undefined && data.monto !== cuota.monto) ||
+      (data.pagoUsuarioId !== undefined && data.pagoUsuarioId !== cuota.pagoUsuarioId) ||
+      (data.repartos !== undefined && clave(data.repartos) !== clave(cuota.repartos));
+    if (cambiaPlata) throw new HttpError(409, 'Ya está cuadrada: el valor, quién pagó y el reparto no cambian');
+  }
+
+  const pagoUsuarioId = data.pagoUsuarioId ?? cuota.pagoUsuarioId;
+  if (data.pagoUsuarioId) {
+    const pertenece = await prisma.usuario.count({ where: { id: data.pagoUsuarioId, hogarId } });
+    if (!pertenece) throw new HttpError(400, 'Quien pagó debe ser un miembro de tu hogar');
+  }
+  // Si cambia quien pagó, la cuenta del anterior se quita; solo el pagador pone la suya.
+  let metodoPagoId;
+  if (data.metodoPagoId !== undefined) metodoPagoId = await validarMetodoDelPagador(usuarioActual, pagoUsuarioId, data.metodoPagoId);
+  else if (pagoUsuarioId !== cuota.pagoUsuarioId) metodoPagoId = null;
+
+  const monto = data.monto ?? cuota.monto;
+  let repartos = null;
+  if (cuota.estado !== 'cuadrado' && (data.monto !== undefined || data.repartos !== undefined)) {
+    if (data.repartos?.length) {
+      const suma = data.repartos.reduce((a, r) => a + r.monto, 0);
+      if (suma !== monto) throw new HttpError(400, `Los montos del reparto deben sumar el valor (${monto})`);
+      for (const r of data.repartos) {
+        const es = await prisma.usuario.count({ where: { id: r.usuarioId, hogarId } });
+        if (!es) throw new HttpError(400, 'Ese usuario no pertenece a tu hogar');
+      }
+      repartos = data.repartos;
+    } else {
+      const split = await obtenerSplitVigente(hogarId, 'general', prisma, cuota.fecha);
+      if (!split.length) throw new HttpError(409, 'Configura primero el porcentaje de reparto del hogar en Hogar → Configuración → Reparto');
+      repartos = calcularReparto(monto, split);
+    }
+  }
+
+  const editada = await prisma.$transaction(async (tx) => {
+    await tx.gastoRecurrenteInstancia.update({
+      where: { id: cuotaId },
+      data: {
+        monto: data.monto ?? undefined,
+        pagoUsuarioId: data.pagoUsuarioId ?? undefined,
+        fechaPago: data.fechaPago ?? undefined,
+        metodoPagoId,
+        pagoRegistradoPorId: usuarioActual.id,
+      },
+    });
+    if (repartos) {
+      await tx.gastoRecurrenteInstanciaReparto.deleteMany({ where: { instanciaId: cuotaId } });
+      await tx.gastoRecurrenteInstanciaReparto.createMany({ data: repartos.map((r) => ({ instanciaId: cuotaId, usuarioId: r.usuarioId, monto: r.monto })) });
+    }
+    await sincronizarPagoCuota(tx, cuotaId);
+    return tx.gastoRecurrenteInstancia.findUnique({ where: { id: cuotaId }, include: INCLUDE_CUOTA });
+  });
+  await registrarActividad(usuarioActual, { tipo: 'cuenta_fija', descripcion: `editó el pago de ${cuota.concepto.nombre}`, monto: editada.monto, avisar: 'nadie' });
+  return ocultarMetodoAjeno(editada, usuarioActual);
+}
+
+/** Una cuota de cuenta fija por id, para editarla. */
+export async function obtenerCuota(usuarioActual, cuotaId) {
+  const hogarId = requireHogarId(usuarioActual);
+  const cuota = await prisma.gastoRecurrenteInstancia.findUnique({ where: { id: cuotaId }, include: { ...INCLUDE_CUOTA, concepto: { select: { ...INCLUDE_CUOTA.concepto.select, hogarId: true } } } });
+  if (!cuota || cuota.concepto.hogarId !== hogarId) throw new HttpError(404, 'Cuota no encontrada');
+  return ocultarMetodoAjeno(cuota, usuarioActual);
+}

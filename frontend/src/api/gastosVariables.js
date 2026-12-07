@@ -28,3 +28,7 @@ export function deshacerPagoCuotaVariable(id) {
 export function convertirGastoHogarACompra(id, payload) {
   return api.post(`/api/gastos-variables/${id}/convertir-a-compra`, payload).then((r) => r.data.compra);
 }
+
+export function obtenerGastoVariable(id) {
+  return api.get(`/api/gastos-variables/${id}`).then((r) => r.data.gasto);
+}

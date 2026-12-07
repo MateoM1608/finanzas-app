@@ -1,6 +1,7 @@
 import { asyncHandler } from '../../middleware/asyncHandler.js';
 import { crearGastoVariableSchema, actualizarGastoVariableSchema, pagarCuotaVariableSchema } from './gastosVariables.schema.js';
 import {
+  obtenerGastoVariable,
   pagarCuotaVariable,
   deshacerPagoCuotaVariable,
   listarGastosVariables,
@@ -8,6 +9,11 @@ import {
   actualizarGastoVariable,
   eliminarGastoVariable,
 } from './gastosVariables.service.js';
+
+export const getGastoVariable = asyncHandler(async (req, res) => {
+  const gasto = await obtenerGastoVariable(req.usuario, req.params.id);
+  res.json({ gasto });
+});
 
 export const getGastosVariables = asyncHandler(async (req, res) => {
   const gastos = await listarGastosVariables(req.usuario);

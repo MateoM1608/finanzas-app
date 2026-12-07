@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { actualizarGasto, eliminarGasto, cambiarMetodoGasto } from '../../../api/gastosPersonales.js';
 import { actualizarIngreso, eliminarIngreso, cambiarMetodoIngreso } from '../../../api/ingresosPersonales.js';
 import { eliminarCompraPersonal } from '../../../api/comprasCuotas.js';
@@ -51,9 +52,10 @@ function volverAlGrupo() {
 }
 
 // Todo movimiento personal se edita en la misma ventana. El pago de un gasto
-// del hogar se edita desde ese gasto (regla del hogar).
+// del hogar abre la edición de ese gasto en Hogar (regla del hogar).
+const router = useRouter();
 const esPagoHogar = (mov) => mov.origen === 'pago_hogar';
-const puedeEditar = (mov) => !esPagoHogar(mov);
+const puedeEditar = () => true;
 const puedeCambiarEstado = (mov) => !esPagoHogar(mov);
 const puedeEliminar = (mov) => !mov.origenConfigId && !esDelHogar(mov) && !mov.compraId && !esDeOtraPantalla(mov);
 
@@ -127,6 +129,11 @@ async function onEliminarCompra(compra) {
 function onEditar() {
   const { tipo, mov } = detalle.value;
   emit('cerrar');
+  if (esPagoHogar(mov)) {
+    const editar = mov.pagoCuotaHogarId ? `cuenta:${mov.pagoCuotaHogarId}` : `gasto:${mov.pagoGastoHogarId}`;
+    router.push({ name: 'panel-hogar', query: { tab: 'gastos', editar } });
+    return;
+  }
   if (tipo === 'grupo') editarCompraPersonal(mov.compra);
   else if (tipo === 'ingreso') editarIngresoPersonal(mov);
   else editarGastoPersonal(mov);
@@ -283,7 +290,7 @@ function onEditarCompraDeCuota() {
         La tarjeta lo cobra el {{ formatDate(detalle.mov.pagoGastoHogar.fechaCobro) }}: desde ese día entra al saldo y al cuadre del hogar.
       </p>
       <p v-if="esPagoHogar(detalle.mov)" class="text-[13px] text-ink-tertiary">
-        Es el pago de un gasto del hogar: se edita desde ese gasto en Hogar. Aquí eliges con qué cuenta salió (solo lo ves tú).
+        Es el pago de un gasto del hogar: "Editar" abre ese gasto en Hogar. Aquí también eliges con qué cuenta salió (solo lo ves tú).
       </p>
       <p v-else-if="detalle.mov.origen === 'liquidacion_hogar'" class="text-[13px] text-ink-tertiary">
         Viene de un cuadre del hogar ya cerrado: su valor no cambia; lo demás sí.
@@ -299,7 +306,7 @@ function onEditarCompraDeCuota() {
             <template v-else>{{ detalle.mov.estado === 'recibido' ? 'Marcar pendiente' : 'Marcar recibido' }}</template>
           </button>
           <button v-if="puedeEditar(detalle.mov)" type="button" class="btn-primary flex-1" @click="onEditar">
-            <AppIcon name="edit" class="h-4 w-4" /> Editar
+            <AppIcon :name="esPagoHogar(detalle.mov) ? 'home' : 'edit'" class="h-4 w-4" /> {{ esPagoHogar(detalle.mov) ? 'Editar en Hogar' : 'Editar' }}
           </button>
         </div>
         <button v-if="compraDelDetalle" type="button" class="btn-secondary w-full" @click="onEditarCompraDeCuota">

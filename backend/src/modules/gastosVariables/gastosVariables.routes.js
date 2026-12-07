@@ -5,6 +5,7 @@ import {
   postPagarCuota,
   postDeshacerPagoCuota,
   getGastosVariables,
+  getGastoVariable,
   postGastoVariable,
   patchGastoVariable,
   deleteGastoVariable,
@@ -14,6 +15,7 @@ export const gastosVariablesRouter = Router();
 
 gastosVariablesRouter.use(requireAuth);
 gastosVariablesRouter.get('/', getGastosVariables);
+gastosVariablesRouter.get('/:id', getGastoVariable);
 gastosVariablesRouter.post('/', postGastoVariable);
 gastosVariablesRouter.patch('/:id', patchGastoVariable);
 gastosVariablesRouter.delete('/:id', deleteGastoVariable);

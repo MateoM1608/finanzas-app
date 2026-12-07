@@ -19,6 +19,7 @@ import {
   convertirCompraHogarAGasto,
 } from '../../api/comprasCuotas.js';
 import RepartoMiembros from './RepartoMiembros.vue';
+import { editarCuotaCuenta } from '../../api/cuentasHogar.js';
 import EstadoHogarBadge from './EstadoHogarBadge.vue';
 import { listarMetodosPago } from '../../api/metodosPagoPersonales.js';
 import { useAuthStore } from '../../stores/auth.js';
@@ -238,8 +239,30 @@ async function cargar() {
 }
 
 // --- Agregar y editar: el mismo formulario ---
-// editando = { tipo: 'gasto' | 'compra', registro } o null (agregando).
+// Es la única ventana de edición del hogar: gasto suelto, compra, cuota de una
+// compra o de un préstamo, y cuota de una cuenta fija.
+// editando = { tipo: 'gasto' | 'compra' | 'cuota' | 'cuenta', registro } o null (agregando).
 const editando = ref(null);
+const esCuenta = computed(() => editando.value?.tipo === 'cuenta');
+// Ya cuadrado: el valor, quién pagó y el reparto no cambian (el cuadre ya se cerró).
+const cuadrado = computed(() => editando.value?.registro?.estado === 'cuadrado');
+// Cuota de cuenta fija sin pagar: solo el valor esperado.
+const cuentaPorPagar = computed(() => esCuenta.value && editando.value.registro.estado === 'por_pagar');
+// Solo un gasto suelto (o una compra) pasa a ser compra a cuotas y al revés.
+const puedeSerCompra = computed(() => !editando.value || (['gasto', 'compra'].includes(editando.value.tipo) && !cuadrado.value));
+const origenEdicion = computed(() => {
+  const ed = editando.value;
+  if (!ed) return '';
+  const r = ed.registro;
+  let texto = '';
+  if (ed.tipo === 'cuenta') texto = `Cuota del ${formatDate(r.fecha)} de la cuenta fija ${r.concepto?.nombre ?? ''}. La fecha de la cuota se cambia editando la cuenta.`;
+  else if (r.compraId) texto = `Cuota ${r.numeroCuota}${r.compra?.numeroCuotas ? ` de ${r.compra.numeroCuotas}` : ''} de una compra a cuotas: el cambio aplica solo a esta cuota.`;
+  else if (r.prestamoId) texto = 'Cuota de un préstamo del hogar: el cambio aplica solo a esta cuota.';
+  else if (r.abonoPrestamoId) texto = 'Abono a un préstamo del hogar: si cambias el valor o la fecha, sus cuotas se recalculan.';
+  if (cuadrado.value) texto = `${texto} Ya está cuadrado: el valor, quién pagó y el reparto no cambian.`.trim();
+  else if (cuentaPorPagar.value) texto = `${texto} Todavía no se ha pagado: aquí cambias el valor esperado.`;
+  return texto;
+});
 // Mientras se llena el formulario para editar, las sugerencias (primera
 // cuota, modo, interés) no pisan lo que ya tiene.
 let llenando = false;
@@ -291,7 +314,8 @@ async function abrirNuevo() {
 
 async function abrirEdicion(gasto) {
   error.value = '';
-  editando.value = { tipo: 'gasto', registro: gasto };
+  const esCuota = Boolean(gasto.compraId || gasto.prestamoId || gasto.abonoPrestamoId);
+  editando.value = { tipo: esCuota ? 'cuota' : 'gasto', registro: gasto };
   await llenar(() => {
     limpiarFormulario();
     item.value = gasto.item;
@@ -300,11 +324,31 @@ async function abrirEdicion(gasto) {
     fecha.value = gasto.fecha.slice(0, 10);
     categoriaId.value = gasto.categoriaId ?? '';
     metodoPagoId.value = gasto.metodoPagoId ?? '';
-    personalizarReparto.value = true;
+    personalizarReparto.value = gasto.estado !== 'cuadrado';
     repartoInicial.value = {
       montos: Object.fromEntries(gasto.repartos.map((x) => [x.usuarioId, x.monto])),
       total: gasto.valorTotal,
     };
+  });
+  mostrarForm.value = true;
+}
+
+// Cuota de una cuenta fija (GastoRecurrenteInstancia).
+async function abrirEdicionCuenta(cuota) {
+  error.value = '';
+  editando.value = { tipo: 'cuenta', registro: cuota };
+  await llenar(() => {
+    limpiarFormulario();
+    item.value = cuota.concepto?.nombre ?? '';
+    valorTotal.value = cuota.monto != null ? String(cuota.monto) : '';
+    pagoUsuarioId.value = cuota.pagoUsuarioId ?? '';
+    fecha.value = String(cuota.fechaPago ?? cuota.fecha).slice(0, 10);
+    metodoPagoId.value = cuota.metodoPagoId ?? '';
+    const conReparto = cuota.estado !== 'por_pagar' && cuota.estado !== 'cuadrado' && cuota.repartos?.length;
+    personalizarReparto.value = Boolean(conReparto);
+    repartoInicial.value = conReparto
+      ? { montos: Object.fromEntries(cuota.repartos.map((x) => [x.usuarioId, x.monto])), total: cuota.monto }
+      : null;
   });
   mostrarForm.value = true;
 }
@@ -395,6 +439,28 @@ function payloadCompra(explicito) {
 
 async function guardarEdicion() {
   const { tipo, registro } = editando.value;
+  if (tipo === 'cuenta') {
+    if (cuentaPorPagar.value) {
+      await editarCuotaCuenta(registro.id, { monto: Number(valorTotal.value) });
+      return;
+    }
+    const monto = Number(valorTotal.value);
+    const conReparto = personalizarReparto.value && (repartoManual.value.cambiado || monto !== registro.monto);
+    await editarCuotaCuenta(registro.id, {
+      monto,
+      pagoUsuarioId: pagoUsuarioId.value,
+      fechaPago: fecha.value,
+      ...(pagaYo.value ? { metodoPagoId: metodoPagoId.value || null } : {}),
+      ...(conReparto ? { repartos: repartoManual.value.montos } : {}),
+    });
+    return;
+  }
+  if (tipo === 'cuota') {
+    const datos = payloadGasto();
+    if (datos.repartos && !repartoManual.value.cambiado && datos.valorTotal === registro.valorTotal) delete datos.repartos;
+    await actualizarGastoVariable(registro.id, datos);
+    return;
+  }
   if (tipo === 'gasto') {
     if (aCuotas.value) {
       await convertirGastoHogarACompra(registro.id, payloadCompra(false));
@@ -479,7 +545,7 @@ useAncla(
   () => !loading.value,
 );
 
-defineExpose({ abrirNuevo, abrirEdicion, abrirEdicionCompra, onEliminar, onEliminarCompra, onPagarCuota, onDeshacerPagoCuota, puedeEditar, pagandoId });
+defineExpose({ abrirNuevo, abrirEdicion, abrirEdicionCuenta, abrirEdicionCompra, onEliminar, onEliminarCompra, onPagarCuota, onDeshacerPagoCuota, puedeEditar, pagandoId });
 
 // Botón "+" de la barra del celular: /hogar?registrar=variable abre el formulario.
 const rutaHogar = useRoute();
@@ -514,25 +580,29 @@ watch(
 
     <AppModal
       v-if="mostrarForm"
-      :title="editando ? `Editar ${editando.registro.item}` : 'Agregar gasto variable'"
+      :title="editando ? `Editar ${editando.registro.item ?? editando.registro.concepto?.nombre ?? ''}` : 'Agregar gasto variable'"
       @close="cerrarFormulario"
     >
       <form :key="formKey" class="grid grid-cols-1 sm:grid-cols-2 gap-4" @submit.prevent="onGuardar">
         <AlertError :message="error" class="sm:col-span-2" />
+        <div v-if="editando" class="sm:col-span-2 flex items-start gap-2.5 rounded-xl bg-surface-sunken px-3.5 py-2.5 text-[13px] text-ink-secondary">
+          <span class="badge-accent inline-flex shrink-0 items-center gap-1"><AppIcon name="home" class="h-3.5 w-3.5" /> Hogar</span>
+          <span>{{ origenEdicion || 'Gasto del hogar: se edita todo; ya cuadrado, el valor no cambia.' }}</span>
+        </div>
         <p v-if="compraBloqueada" class="sm:col-span-2 rounded-lg bg-warning/10 px-3 py-2 text-[13px] font-medium text-warning">
           Esta compra ya tiene cuotas cuadradas o pagadas a mano: solo se guardan el nombre, la categoría y la cuenta.
         </p>
-        <FormField v-model="item" label="Item" required placeholder="Mercado, cafetera…" />
-        <FormField v-model="valorTotal" type="number" label="Valor total (COP)" required />
+        <FormField v-model="item" label="Item" required placeholder="Mercado, cafetera…" :disabled="esCuenta" />
+        <FormField v-model="valorTotal" type="number" :label="esCuenta || editando?.tipo === 'cuota' ? 'Valor (COP)' : 'Valor total (COP)'" required :disabled="cuadrado" />
         <div>
           <label class="label" for="gasto-variable-pagador">Quién pagó</label>
-          <select id="gasto-variable-pagador" v-model="pagoUsuarioId" class="field" required>
+          <select id="gasto-variable-pagador" v-model="pagoUsuarioId" class="field" :required="!cuentaPorPagar" :disabled="cuadrado || cuentaPorPagar">
             <option value="" disabled>Selecciona</option>
             <option v-for="m in miembros" :key="m.id" :value="m.id">{{ m.nombre }}</option>
           </select>
         </div>
-        <FormField v-model="fecha" type="date" label="Fecha del gasto" required />
-        <div v-if="categoriasForm.length">
+        <FormField v-model="fecha" type="date" :label="esCuenta ? 'Fecha de pago' : 'Fecha del gasto'" :required="!cuentaPorPagar" :disabled="cuentaPorPagar" />
+        <div v-if="categoriasForm.length && !esCuenta">
           <label class="label" for="gasto-hogar-categoria">Categoría</label>
           <select id="gasto-hogar-categoria" v-model="categoriaId" class="field">
             <option value="">Sin categoría</option>
@@ -540,7 +610,7 @@ watch(
           </select>
         </div>
 
-        <div v-if="pagaYo">
+        <div v-if="pagaYo && !cuentaPorPagar">
           <label class="label" for="gasto-hogar-metodo">Con qué lo pagaste (solo lo ves tú)</label>
           <select id="gasto-hogar-metodo" v-model="metodoPagoId" class="field">
             <option value="">Sin definir</option>
@@ -548,7 +618,7 @@ watch(
           </select>
         </div>
 
-        <div class="sm:col-span-2">
+        <div v-if="puedeSerCompra" class="sm:col-span-2">
           <label class="inline-flex items-center gap-2.5 text-sm text-ink-secondary cursor-pointer">
             <input v-model="aCuotas" type="checkbox" class="checkbox" :disabled="compraBloqueada" />
             Es una compra a cuotas
@@ -616,7 +686,7 @@ watch(
           </p>
         </template>
 
-        <div class="sm:col-span-2">
+        <div v-if="!cuadrado && !cuentaPorPagar" class="sm:col-span-2">
           <label class="inline-flex items-center gap-2.5 text-sm text-ink-secondary cursor-pointer">
             <input v-model="personalizarReparto" type="checkbox" class="checkbox" />
             Personalizar el reparto de este gasto
@@ -624,7 +694,7 @@ watch(
         </div>
 
         <RepartoMiembros
-          v-if="personalizarReparto"
+          v-if="personalizarReparto && !cuadrado && !cuentaPorPagar"
           v-model="repartoManual"
           class="sm:col-span-2"
           :miembros="miembros"
@@ -635,7 +705,7 @@ watch(
         />
 
         <div class="sm:col-span-2 pt-1">
-          <p v-if="!personalizarReparto" class="text-[13px] text-ink-tertiary mb-3">
+          <p v-if="!personalizarReparto && !cuadrado && !cuentaPorPagar" class="text-[13px] text-ink-tertiary mb-3">
             El reparto se calcula automáticamente según el reparto de Configuración del hogar.
           </p>
           <p v-if="editando && aCuotas !== (editando.tipo === 'compra')" class="text-[13px] font-medium text-warning mb-3">
