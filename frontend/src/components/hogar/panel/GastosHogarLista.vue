@@ -216,7 +216,13 @@ async function eliminar() {
   if (ok) detalle.value = null;
 }
 async function pagarCuota(q) {
-  await formulario.value?.onPagarCuota(q);
+  const compra = detalle.value?.registro ?? {};
+  await formulario.value?.onPagarCuota({
+    ...q,
+    compraId: q.compraId ?? compra.id,
+    pagoUsuarioId: q.pagoUsuarioId ?? compra.pagoUsuarioId,
+    item: q.item ?? detalle.value?.titulo ?? '',
+  });
 }
 async function deshacerCuota(q) {
   await formulario.value?.onDeshacerPagoCuota({ ...q, item: detalle.value?.titulo ?? '' });

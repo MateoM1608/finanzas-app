@@ -42,7 +42,7 @@ export async function sincronizarPagoGasto(tx, gastoId) {
   const gasto = await tx.gastoVariablePareja.findUnique({
     where: { id: gastoId },
     include: {
-      compra: { select: { numeroCuotas: true, metodoPagoId: true } },
+      compra: { select: { numeroCuotas: true, metodoPagoId: true, metodoPago: { select: { tipo: true } } } },
       prestamo: { select: { numeroCuotas: true } },
     },
   });
@@ -57,7 +57,10 @@ export async function sincronizarPagoGasto(tx, gastoId) {
     monto: gasto.valorTotal,
     fecha: gasto.fechaPago ?? gasto.fecha,
     descripcion: `Hogar · ${nombre}`,
-    metodoPagoId: gasto.metodoPagoId ?? gasto.compra?.metodoPagoId ?? null,
+    // La cuota de una compra a cuotas sale con la cuenta de la compra (la tarjeta
+    // que la cobra), salvo si es un crédito de almacén (Addi…): esa cuota se
+    // paga desde una cuenta, la que quedó en la cuota (o ninguna).
+    metodoPagoId: gasto.metodoPagoId ?? (gasto.compra?.metodoPago?.tipo === 'credito_almacen' ? null : gasto.compra?.metodoPagoId) ?? null,
     capital: gasto.capital,
     interes: gasto.interes,
     registradoPorId: gasto.registradoPorId ?? null,

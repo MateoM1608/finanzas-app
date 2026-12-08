@@ -29,4 +29,7 @@ export const actualizarGastoVariableSchema = z.object({
 export const pagarCuotaVariableSchema = z.object({
   pagoUsuarioId: z.string().uuid().optional(),
   fechaPago: fechaApp.optional(),
+  // Cuenta con que se pagó (solo quien paga). En una compra con crédito de
+  // almacén (Addi…) es la cuenta de donde salió la plata, nunca el crédito.
+  metodoPagoId: z.string().uuid().nullable().optional(),
 });

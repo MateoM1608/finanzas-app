@@ -144,9 +144,9 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
   // --- Tarjetas y créditos: lo que toca pagarles cada mes, como el extracto ---
   const { pagos: pagosCredito, hogarEnCredito } = await pagosDeCreditos(usuarioId, { hoy, hasta: fin, extras: extrasCredito });
   for (const p of pagosCredito) {
-    sumar(p.fecha, 'pagosCredito', p.monto, `Pago de ${p.nombre}${p.atrasado ? ' (atrasado)' : ''}`, {
+    sumar(p.fecha, 'pagosCredito', p.monto, `Pago de ${p.nombre}${p.atrasado ? ' (atrasado)' : p.sinDiaDePago ? ' (sin día de pago)' : ''}`, {
       tipo: 'pagoCredito',
-      extra: { atrasado: p.atrasado, yaPagado: p.yaPagado, partes: p.partes },
+      extra: { atrasado: p.atrasado, sinDiaDePago: p.sinDiaDePago ?? false, yaPagado: p.yaPagado, partes: p.partes },
     });
   }
 

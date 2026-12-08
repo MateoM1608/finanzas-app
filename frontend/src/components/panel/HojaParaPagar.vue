@@ -6,7 +6,7 @@ import { actualizarGasto } from '../../api/gastosPersonales.js';
 import { listarMetodosPago } from '../../api/metodosPagoPersonales.js';
 import { pagarCuotaVariable, deshacerPagoCuotaVariable } from '../../api/gastosVariables.js';
 import { extractErrorMessage } from '../../api/client.js';
-import { formatCurrency, formatDate, hoyISO } from '../../utils/format.js';
+import { formatCurrency, formatDate, hoyISO, esCredito } from '../../utils/format.js';
 import { irAAncla } from '../../composables/useAncla.js';
 import { registro } from '../../stores/registro.js';
 import AppModal from '../AppModal.vue';
@@ -42,6 +42,9 @@ onMounted(cargar);
 
 // Cuentas para el pago (un gasto se puede pagar con cualquiera, también tarjeta).
 const metodos = ref([]);
+// Cuentas de donde sale la plata (sin tarjetas ni créditos).
+const cuentas = computed(() => metodos.value.filter((m) => !esCredito(m)));
+const cuentaSugerida = () => (cuentas.value.find((m) => m.tipo === 'debito') ?? cuentas.value[0])?.id ?? '';
 onMounted(() => listarMetodosPago().then((m) => (metodos.value = m)).catch(() => {}));
 
 const avisos = computed(() => {
@@ -101,7 +104,8 @@ function pagar(a) {
     monto: a.monto != null ? String(a.monto) : '',
     // Lo del hogar se marca pagado hoy; lo personal conserva su fecha salvo que se cambie.
     fecha: a.ambito === 'hogar' ? hoyISO() : String(a.fecha).slice(0, 10),
-    metodoPagoId: a.metodoPagoId ?? '',
+    // Una cuota de un crédito de almacén (Addi…) se paga desde una cuenta.
+    metodoPagoId: a.pideCuenta || metodos.value.find((m) => m.id === a.metodoPagoId)?.tipo === 'credito_almacen' ? cuentaSugerida() : a.metodoPagoId ?? '',
   };
 }
 async function confirmarPago() {
@@ -111,7 +115,7 @@ async function confirmarPago() {
   errorConfirmar.value = '';
   try {
     if (a.ambito === 'hogar') {
-      await pagarCuotaVariable(idDe(a), { fechaPago: c.fecha });
+      await pagarCuotaVariable(idDe(a), { fechaPago: c.fecha, ...(a.pideCuenta && { metodoPagoId: c.metodoPagoId || null }) });
     } else {
       previos.set(a.id, { monto: a.monto, fecha: String(a.fecha).slice(0, 10), metodoPagoId: a.metodoPagoId ?? null });
       await actualizarGasto(idDe(a), { estado: 'pagado', monto: Number(c.monto), fecha: c.fecha, metodoPagoId: c.metodoPagoId || null });
@@ -212,12 +216,13 @@ onBeforeUnmount(() => pagados.value.forEach((t) => clearTimeout(t)));
         :hint="confirmando.aviso.ambito === 'hogar' ? 'El valor de una cuota del hogar se cambia editándola en Hogar.' : ''"
       />
       <FormField v-model="confirmando.fecha" type="date" :label="confirmando.aviso.ambito === 'hogar' ? 'Fecha de pago' : 'Fecha'" required />
-      <div v-if="confirmando.aviso.ambito !== 'hogar'" class="sm:col-span-2">
+      <div v-if="confirmando.aviso.ambito !== 'hogar' || confirmando.aviso.pideCuenta" class="sm:col-span-2">
         <label class="label" for="pagar-cuenta">Con qué pagas</label>
         <select id="pagar-cuenta" v-model="confirmando.metodoPagoId" class="field">
           <option value="">Sin definir</option>
-          <option v-for="m in metodos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+          <option v-for="m in confirmando.aviso.pideCuenta ? cuentas : metodos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
         </select>
+        <p v-if="confirmando.aviso.pideCuenta" class="mt-1 text-xs text-ink-tertiary">La compra fue con un crédito: elige la cuenta de donde salió la plata.</p>
       </div>
       <div class="sm:col-span-2 flex justify-end gap-2">
         <button type="button" class="btn-ghost" @click="confirmando = null">Cancelar</button>

@@ -8,6 +8,7 @@ import { validarMetodoDelPagador, ocultarMetodoAjeno } from '../../utils/metodoP
 import { validarCategoriaHogar } from '../categoriasHogar/categoriasHogar.service.js';
 import { requireHogarId, requirePermisoEdicion } from '../../utils/permisosHogar.js';
 import { abonar, eliminarAbono } from '../prestamos/prestamos.service.js';
+import { esCredito } from '../../utils/tiposMetodo.js';
 
 const INCLUDE_GASTO = {
   compra: { select: { id: true, numeroCuotas: true, modoCobro: true } },
@@ -242,6 +243,9 @@ export async function eliminarGastoVariable(usuarioActual, gastoId) {
 /**
  * Marca como pagada una cuota de cobro manual (crédito de almacén) de una
  * compra a cuotas del hogar. Desde ahí entra al saldo y a los cuadres.
+ * Si la compra se hizo con un crédito de almacén (Addi…), la cuota se paga
+ * desde una cuenta: `metodoPagoId` es esa cuenta (sin ella, queda sin cuenta),
+ * nunca el crédito, para que la plata salga de la caja de quien pagó.
  */
 export async function pagarCuotaVariable(usuarioActual, gastoId, data) {
   const hogarId = requireHogarId(usuarioActual);
@@ -253,6 +257,23 @@ export async function pagarCuotaVariable(usuarioActual, gastoId, data) {
   if (data.pagoUsuarioId) {
     await validarMiembroDelHogar(hogarId, data.pagoUsuarioId);
   }
+  const pagador = data.pagoUsuarioId ?? gasto.pagoUsuarioId;
+  const compra = gasto.compraId
+    ? await prisma.compraCuotasHogar.findUnique({ where: { id: gasto.compraId }, select: { metodoPago: { select: { tipo: true } } } })
+    : null;
+  const conAlmacen = compra?.metodoPago?.tipo === 'credito_almacen';
+  let cuenta; // undefined: no se toca la cuenta de la cuota
+  if (data.metodoPagoId !== undefined) {
+    cuenta = await validarMetodoDelPagador(usuarioActual, pagador, data.metodoPagoId);
+    if (cuenta && conAlmacen) {
+      const m = await prisma.metodoPagoPersonal.findUnique({ where: { id: cuenta }, select: { tipo: true } });
+      if (esCredito(m.tipo)) throw new HttpError(400, 'Esta cuota se paga desde una cuenta, no con una tarjeta ni un crédito');
+    }
+  } else if (conAlmacen) {
+    cuenta = null;
+  } else if (data.pagoUsuarioId && data.pagoUsuarioId !== gasto.pagoUsuarioId) {
+    cuenta = null;
+  }
   const pagada = await prisma.$transaction(async (tx) => {
     // Condicional: con doble clic o junto al pago automático, solo uno la paga.
     const { count } = await tx.gastoVariablePareja.updateMany({
@@ -260,7 +281,7 @@ export async function pagarCuotaVariable(usuarioActual, gastoId, data) {
       data: {
         estado: 'pagado',
         pagoUsuarioId: data.pagoUsuarioId ?? undefined,
-        ...(data.pagoUsuarioId && data.pagoUsuarioId !== gasto.pagoUsuarioId && { metodoPagoId: null }),
+        ...(cuenta !== undefined && { metodoPagoId: cuenta }),
         fechaPago: data.fechaPago ?? hoyUTC(),
         registradoPorId: usuarioActual.id,
       },

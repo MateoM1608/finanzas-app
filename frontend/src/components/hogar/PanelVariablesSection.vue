@@ -27,7 +27,7 @@ import { confirmar } from '../../composables/useConfirm.js';
 import { listarMiembros } from '../../api/hogares.js';
 import { listarCategoriasHogar } from '../../api/categoriasHogar.js';
 import { extractErrorMessage } from '../../api/client.js';
-import { formatCurrency, formatDate, formatReparto, hoyISO, modoCobroSugerido, formatTasa } from '../../utils/format.js';
+import { formatCurrency, formatDate, formatReparto, hoyISO, modoCobroSugerido, formatTasa, esCredito } from '../../utils/format.js';
 import FormField from '../FormField.vue';
 import AlertError from '../AlertError.vue';
 import AppModal from '../AppModal.vue';
@@ -165,13 +165,32 @@ async function onEliminarCompra(compra) {
   }
 }
 
-async function onPagarCuota(gasto) {
+// Cuota de una compra mía con un crédito de almacén (Addi…): antes de marcarla
+// pagada se pregunta de qué cuenta salió la plata. { gasto, metodoPagoId, fechaPago }
+const pagoConCuenta = ref(null);
+const misCuentas = computed(() => misMetodos.value.filter((m) => !esCredito(m)));
+function compraConAlmacen(gasto) {
+  if (gasto.pagoUsuarioId !== auth.usuario?.id) return false;
+  const compra = compras.value.find((c) => c.id === gasto.compraId);
+  return misMetodos.value.find((m) => m.id === compra?.metodoPagoId)?.tipo === 'credito_almacen';
+}
+
+async function onPagarCuota(gasto, datosPago = null) {
+  if (!datosPago && compraConAlmacen(gasto)) {
+    const sugerida = misCuentas.value.find((m) => m.tipo === 'debito') ?? misCuentas.value[0];
+    pagoConCuenta.value = { gasto, metodoPagoId: sugerida?.id ?? '', fechaPago: hoyISO() };
+    return;
+  }
   error.value = '';
   pagandoId.value = gasto.id;
   try {
-    const actualizado = await pagarCuotaVariable(gasto.id, { fechaPago: hoyISO() });
+    const actualizado = await pagarCuotaVariable(
+      gasto.id,
+      datosPago ? { fechaPago: datosPago.fechaPago, metodoPagoId: datosPago.metodoPagoId || null } : { fechaPago: hoyISO() },
+    );
+    pagoConCuenta.value = null;
     const idx = gastos.value.findIndex((g) => g.id === gasto.id);
-    gastos.value[idx] = actualizado;
+    if (idx >= 0) gastos.value[idx] = actualizado;
     await cargarCompras();
     emit('cambio');
   } catch (e) {
@@ -877,4 +896,26 @@ watch(
     </div>
     </template>
   </section>
+
+  <!-- "Lo pagué" de una cuota de una compra con crédito de almacén: de qué cuenta salió -->
+  <AppModal v-if="pagoConCuenta" :title="`Pagar ${pagoConCuenta.gasto.item}`" @close="pagoConCuenta = null">
+    <form class="grid grid-cols-1 gap-4 sm:grid-cols-2" @submit.prevent="onPagarCuota(pagoConCuenta.gasto, pagoConCuenta)">
+      <AlertError :message="error" class="sm:col-span-2" />
+      <p class="text-sm text-ink-secondary sm:col-span-2">
+        Cuota de {{ formatCurrency(pagoConCuenta.gasto.valorTotal) }}. La compra fue con un crédito: elige la cuenta de donde salió la plata.
+      </p>
+      <div>
+        <label class="label" for="cuota-cuenta">Con qué pagaste</label>
+        <select id="cuota-cuenta" v-model="pagoConCuenta.metodoPagoId" class="field">
+          <option value="">Sin definir</option>
+          <option v-for="m in misCuentas" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+        </select>
+      </div>
+      <FormField v-model="pagoConCuenta.fechaPago" type="date" label="Fecha de pago" required />
+      <div class="flex justify-end gap-2 sm:col-span-2">
+        <button type="button" class="btn-ghost" @click="pagoConCuenta = null">Cancelar</button>
+        <button type="submit" class="btn-primary" :disabled="pagandoId === pagoConCuenta.gasto.id">Marcar pagada</button>
+      </div>
+    </form>
+  </AppModal>
 </template>

@@ -152,6 +152,7 @@ const TIPO_DETALLE = {
                           <span class="block truncate text-[13px] font-medium" :class="d.atrasado ? 'text-negative' : 'text-ink-primary'">{{ d.nombre }}</span>
                           <span class="block text-xs text-ink-tertiary">
                             <template v-if="d.atrasado">Pago vencido, súmalo a este mes</template>
+                            <template v-else-if="d.sinDiaDePago">Sin día de pago: ponlo en Tarjetas y cuentas</template>
                             <template v-else>{{ formatDate(d.fecha) }} · {{ TIPO_DETALLE[d.tipo] }}</template>
                             <template v-if="d.estimado"> · estimado</template>
                             <template v-if="d.partes?.length">
