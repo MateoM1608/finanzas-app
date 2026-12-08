@@ -2,6 +2,7 @@ import { prisma } from '../config/prisma.js';
 import { aPesos, trmParaDeuda } from './dolares.js';
 import { corteQueIncluye, pagoDeCorte } from './ciclosTarjeta.js';
 import { TIPOS_CREDITO } from './tiposMetodo.js';
+import { cuotasHogarSinPagarEnCredito } from './cuotasHogarCredito.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 
@@ -21,7 +22,8 @@ export function diaDePagoDeCargo(fecha, metodo, esCuota) {
 /**
  * Lo que toca pagarle a cada tarjeta o crédito (Addi…) en cada día de pago,
  * para "Mis próximos meses". Junta todos los cargos con el crédito (los que
- * ya existen, en cualquier estado, y los `extras` todavía no generados, como
+ * ya existen, en cualquier estado, las cuotas del hogar todavía sin pagar de
+ * compras hechas con el crédito, y los `extras` todavía no generados, como
  * las ocurrencias futuras de un fijo con tarjeta), los agrupa por día de pago
  * y les descuenta los pagos registrados, empezando por los más viejos. Lo que
  * quede de un día de pago anterior a `hoy`:
@@ -47,7 +49,7 @@ export async function pagosDeCreditos(usuarioId, { hoy, hasta, extras = [] }) {
   const metodosCredito = new Map(metodos.map((m) => [m.id, m]));
   if (!metodos.length) return { pagos: [], gastosEnCredito: new Set(), hogarEnCredito: new Set() };
 
-  const [cargos, abonos] = await Promise.all([
+  const [cargos, abonos, hogarSinPagar] = await Promise.all([
     prisma.gastoPersonal.findMany({
       where: { usuarioId, metodoPagoId: { in: [...metodosCredito.keys()] }, origen: { not: 'pago_tarjeta' } },
       select: {
@@ -68,6 +70,7 @@ export async function pagosDeCreditos(usuarioId, { hoy, hasta, extras = [] }) {
       where: { usuarioId, estado: 'pagado', origen: 'pago_tarjeta', tarjetaPagadaId: { in: [...metodosCredito.keys()] } },
       select: { tarjetaPagadaId: true, fecha: true, monto: true, montoUsd: true },
     }),
+    cuotasHogarSinPagarEnCredito(usuarioId),
   ]);
   const hayUsd = cargos.some((c) => c.montoUsd) || abonos.some((a) => a.montoUsd);
   const trm = hayUsd ? await trmParaDeuda(usuarioId) : null;
@@ -93,6 +96,10 @@ export async function pagosDeCreditos(usuarioId, { hoy, hasta, extras = [] }) {
     if (c.pagoGastoHogarId) hogarEnCredito.add(c.pagoGastoHogarId);
     if (c.pagoCuotaHogarId) hogarEnCredito.add(c.pagoCuotaHogarId);
     agregar(c.metodoPagoId, c.fecha, valor(c), c.descripcion || 'Compra', Boolean(c.compraId || c.pagoGastoHogar?.compraId));
+  }
+  for (const q of hogarSinPagar) {
+    hogarEnCredito.add(q.id);
+    agregar(q.metodoPagoId, q.fecha, q.monto, `${q.item} (${q.numeroCuota}/${q.compra.numeroCuotas})`, true);
   }
   for (const e of extras) agregar(e.metodoPagoId, e.fecha, e.monto, e.nombre, false);
 

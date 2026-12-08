@@ -3,6 +3,7 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { calcularPagosTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
 import { esCredito } from '../../utils/tiposMetodo.js';
+import { cuotasHogarSinPagarEnCredito } from '../../utils/cuotasHogarCredito.js';
 
 /**
  * Informe de un método de pago del usuario (privado): lo que salió y entró
@@ -95,7 +96,7 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
   if (!esCredito(metodo.tipo)) return informe;
 
   // --- Tarjeta de crédito ---
-  const [deudas, cargos, pagos] = await Promise.all([
+  const [deudas, cargos, pagos, hogarSinPagar] = await Promise.all([
     calcularPagosTarjetas(usuarioId, { hoy }),
     // Todo lo que se carga a la tarjeta (incluye cuotas futuras aún pendientes)
     prisma.gastoPersonal.findMany({
@@ -115,6 +116,8 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
       select: { id: true, fecha: true, monto: true, montoUsd: true, metodoPago: { select: { nombre: true } } },
       orderBy: { fecha: 'desc' },
     }),
+    // Cuotas del hogar todavía sin pagar de compras hechas con este crédito.
+    cuotasHogarSinPagarEnCredito(usuarioId, { metodoIds: [metodoId] }),
   ]);
 
   // Compras a cuotas vivas: las que todavía tienen cuotas con fecha futura.
@@ -137,16 +140,48 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
       interesPendiente: 0,
       proximaCuota: null,
       terminaEn: null,
+      pendientes: 0,
     };
     if (c.fecha <= hoy) {
       actual.cuotasCobradas += 1;
     } else {
+      actual.pendientes += 1;
       actual.saldoPendiente += c.monto;
       actual.interesPendiente += c.interes ?? 0;
       if (!actual.proximaCuota) actual.proximaCuota = { fecha: c.fecha, monto: c.monto };
     }
     actual.terminaEn = c.fecha;
     compras.set(clave, actual);
+  }
+  // Las cuotas del hogar sin pagar (atrasadas o futuras) también se deben. En
+  // un crédito de almacén las pagadas no quedan con el crédito (se pagan desde
+  // una cuenta), así que el avance de una compra del hogar sale de lo que falta.
+  for (const q of hogarSinPagar) {
+    const clave = `h:${q.compraId}`;
+    const actual = compras.get(clave) ?? {
+      id: clave,
+      nombre: q.compra.item,
+      fechaCompra: q.compra.fechaCompra ?? q.fecha,
+      montoTotal: q.compra.montoTotal,
+      origen: 'hogar',
+      numeroCuotas: q.compra.numeroCuotas,
+      tasaMensual: q.compra.tasaMensual,
+      cuotasCobradas: 0,
+      saldoPendiente: 0,
+      interesPendiente: 0,
+      proximaCuota: null,
+      terminaEn: null,
+      pendientes: 0,
+    };
+    actual.pendientes += 1;
+    actual.saldoPendiente += q.monto;
+    if (!actual.proximaCuota || q.fecha < new Date(actual.proximaCuota.fecha)) actual.proximaCuota = { fecha: q.fecha, monto: q.monto };
+    if (!actual.terminaEn || q.fecha > actual.terminaEn) actual.terminaEn = q.fecha;
+    compras.set(clave, actual);
+  }
+  for (const c of compras.values()) {
+    if (c.origen === 'hogar') c.cuotasCobradas = Math.max(0, c.numeroCuotas - c.pendientes);
+    delete c.pendientes;
   }
 
   // Próximos meses: lo que se cargará a la tarjeta, separado en capital e interés.
@@ -164,6 +199,13 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
     fila.total += c.monto;
     fila.interes += c.interes ?? 0;
     fila.capital += c.monto - (c.interes ?? 0);
+  }
+  for (const q of hogarSinPagar) {
+    // Las atrasadas se deben ya: van al mes actual.
+    const fila = proximos.get(claveMes(q.fecha > hoy ? q.fecha : hoy));
+    if (!fila) continue;
+    fila.total += q.monto;
+    fila.capital += q.monto;
   }
 
   // Movimientos del mes en la tarjeta: cargos sueltos, cada compra a cuotas una
@@ -207,6 +249,8 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
   informe.tarjeta = {
     deuda: estadoPago?.deuda ?? 0,
     proximoPago: estadoPago?.proximoPago ?? null,
+    // Cuotas del hogar sin pagar con este crédito: se pagan con "Lo pagué" en el Hogar.
+    hogarSinPagar: hogarSinPagar.reduce((acc, q) => acc + q.monto, 0),
     atrasado: estadoPago?.atrasado ?? null,
     comprasVivas: [...compras.values()].filter((c) => c.saldoPendiente > 0),
     pagos,

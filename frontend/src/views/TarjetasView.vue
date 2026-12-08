@@ -305,7 +305,10 @@ function sugerirPago() {
   } else {
     // Lo que toca pagar (lo atrasado o el próximo pago); sin día de pago, toda la deuda.
     const t = informe.value?.tarjeta;
-    const sugerido = deudaUsd.value ? deudaPesos.value : t?.atrasado?.monto ?? t?.proximoPago?.monto ?? deudaPesos.value;
+    // Las cuotas del hogar de un crédito de almacén se pagan en el Hogar, no aquí.
+    const delHogar = esTarjeta.value ? 0 : t?.hogarSinPagar ?? 0;
+    const proximo = t?.proximoPago ? t.proximoPago.monto - (t.proximoPago.delHogar ?? 0) : null;
+    const sugerido = deudaUsd.value ? deudaPesos.value : t?.atrasado?.monto ?? proximo ?? deudaPesos.value - delHogar;
     pago.monto = sugerido > 0 ? sugerido : '';
   }
 }
@@ -482,6 +485,9 @@ async function onRegistrarPago() {
                       <template v-if="informe.tarjeta.proximoPago.registrado">Ya registraste un pago para esta fecha.</template>
                       <template v-else-if="esTarjeta">Como el extracto: lo comprado hasta el corte y la cuota del mes.</template>
                       <template v-else>Las cuotas que vencen hasta ese día.</template>
+                    </p>
+                    <p v-if="informe.tarjeta.proximoPago.delHogar" class="mt-1 text-xs text-ink-secondary">
+                      Incluye {{ cifra(informe.tarjeta.proximoPago.delHogar) }} de cuotas del hogar: se pagan con «Lo pagué» en el Hogar, eligiendo la cuenta.
                     </p>
                   </template>
                   <template v-else>

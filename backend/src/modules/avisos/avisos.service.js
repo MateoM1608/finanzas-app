@@ -89,10 +89,12 @@ export async function calcularAvisos(usuarioActual) {
       const p = pagos.get(t.id);
       // Si el anterior quedó sin pagar, se avisa ese (el próximo lo incluye).
       const cual = p?.atrasado ?? (p?.proximoPago && !p.proximoPago.registrado && p.proximoPago.fecha <= limite ? p.proximoPago : null);
-      if (!cual || cual.monto <= 0) continue;
+      // Las cuotas del hogar de un crédito de almacén tienen su propio aviso en el Hogar.
+      const monto = (cual?.monto ?? 0) - (cual?.delHogar ?? 0);
+      if (!cual || monto <= 0) continue;
       personales.push(
         aviso(
-          { id: `tarjeta:${t.id}:${cual.fecha.toISOString().slice(0, 10)}`, tipo: 'tarjeta', ambito: 'personal', titulo: `Pago de ${t.nombre}`, monto: cual.monto, enlace: `/personal/tarjetas?metodo=${t.id}`, paraMi: true },
+          { id: `tarjeta:${t.id}:${cual.fecha.toISOString().slice(0, 10)}`, tipo: 'tarjeta', ambito: 'personal', titulo: `Pago de ${t.nombre}`, monto, enlace: `/personal/tarjetas?metodo=${t.id}`, paraMi: true },
           cual.fecha,
           hoy,
         ),

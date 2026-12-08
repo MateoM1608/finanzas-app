@@ -4,6 +4,7 @@ import { aPesos, trmParaDeuda } from '../../utils/dolares.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { corteDelMes, moverCorte } from '../../utils/ciclosTarjeta.js';
 import { TIPOS_CREDITO, esCredito } from '../../utils/tiposMetodo.js';
+import { cuotasHogarSinPagarEnCredito } from '../../utils/cuotasHogarCredito.js';
 
 async function requireMetodoDelUsuario(usuarioId, id) {
   const metodo = await prisma.metodoPagoPersonal.findUnique({ where: { id } });
@@ -36,6 +37,8 @@ const compraHasta = (hasta) => ({
  * cargo o un pago con `montoUsd` va a la parte en dólares (en centavos); los
  * demás, a la de pesos. `pesosDeUsd` es lo que esos dólares costaron en pesos
  * (cargos − pagos), por si no hay tasa para valorarlos.
+ * Las cuotas del hogar todavía sin pagar de compras hechas con la tarjeta
+ * también son deuda (`cuotasHogarSinPagarEnCredito`).
  * `hasta`: solo lo que había pasado hasta esa fecha (ciclos pasados).
  */
 export async function calcularDeudaTarjetasDetalle(usuarioId, hasta = null) {
@@ -48,13 +51,14 @@ export async function calcularDeudaTarjetasDetalle(usuarioId, hasta = null) {
     prisma.gastoPersonal.groupBy({ by: ['metodoPagoId'], where: conUsd ? { AND: [where, enUsd] } : where, _sum: { monto: true, montoUsd: true } });
   const porTarjetaPagada = (conUsd = false) =>
     prisma.gastoPersonal.groupBy({ by: ['tarjetaPagadaId'], where: conUsd ? { ...pagosW, ...enUsd } : pagosW, _sum: { monto: true, montoUsd: true } });
-  const [cargosSueltos, cargosCuotas, pagos, sueltosUsd, cuotasUsd, pagosUsd] = await Promise.all([
+  const [cargosSueltos, cargosCuotas, pagos, sueltosUsd, cuotasUsd, pagosUsd, hogarSinPagar] = await Promise.all([
     porMetodo(sueltos),
     porMetodo(cuotas),
     porTarjetaPagada(),
     porMetodo(sueltos, true),
     porMetodo(cuotas, true),
     porTarjetaPagada(true),
+    cuotasHogarSinPagarEnCredito(usuarioId, { hasta }),
   ]);
   const deuda = new Map();
   const de = (id) => {
@@ -62,6 +66,7 @@ export async function calcularDeudaTarjetasDetalle(usuarioId, hasta = null) {
     return deuda.get(id);
   };
   for (const c of [...cargosSueltos, ...cargosCuotas]) de(c.metodoPagoId).pesos += c._sum.monto ?? 0;
+  for (const q of hogarSinPagar) de(q.metodoPagoId).pesos += q.monto;
   for (const p of pagos) de(p.tarjetaPagadaId).pesos -= p._sum.monto ?? 0;
   for (const c of [...sueltosUsd, ...cuotasUsd]) {
     const d = de(c.metodoPagoId);
@@ -122,14 +127,14 @@ function diaDelMes(anio, mes, dia) {
  */
 export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) {
   const [tarjetas, detalle] = await Promise.all([
-    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: { in: TIPOS_CREDITO } }, select: { id: true, diaPago: true, diaCorte: true } }),
+    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: { in: TIPOS_CREDITO } }, select: { id: true, tipo: true, diaPago: true, diaCorte: true } }),
     calcularDeudaTarjetasDetalle(usuarioId),
   ]);
   const hayUsd = [...detalle.values()].some((d) => d.usd);
   const trm = hayUsd ? await trmParaDeuda(usuarioId) : null;
   // El corte del extracto anterior puede estar hasta dos meses atrás.
   const desde = new Date(hoy.getTime() - 75 * DIA);
-  const [posteriores, pagos] = await Promise.all([
+  const [posterioresMov, pagos, hogarSinPagar] = await Promise.all([
     // Cargos con fecha reciente o futura: los que pueden quedar después de un día de pago.
     prisma.gastoPersonal.findMany({
       where: {
@@ -144,7 +149,13 @@ export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) 
       where: { usuarioId, estado: 'pagado', origen: 'pago_tarjeta', tarjetaPagadaId: { not: null }, fecha: { gte: new Date(hoy.getTime() - 60 * DIA) } },
       select: { tarjetaPagadaId: true, fecha: true },
     }),
+    cuotasHogarSinPagarEnCredito(usuarioId),
   ]);
+  // Las cuotas del hogar sin pagar cuentan como cuotas de la tarjeta.
+  const posteriores = [
+    ...posterioresMov,
+    ...hogarSinPagar.filter((q) => q.fecha > desde).map((q) => ({ metodoPagoId: q.metodoPagoId, fecha: q.fecha, monto: q.monto, montoUsd: null, compraId: q.compraId })),
+  ];
   const valor = (c) => (c.montoUsd != null && trm ? aPesos(c.montoUsd, trm) : c.monto);
 
   const res = new Map();
@@ -152,6 +163,13 @@ export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) 
     const d = detalle.get(t.id) ?? { pesos: 0, usd: 0, pesosDeUsd: 0 };
     const deuda = deudaEnPesos(d, trm);
     const item = { deuda, detalle: d, trm: d.usd ? trm : null, proximoPago: null, atrasado: null };
+    // En un crédito de almacén, las cuotas del hogar se pagan con "Lo pagué"
+    // en el Hogar (desde una cuenta): van en lo que se debe, pero aparte
+    // (`delHogar`), sin avisar ni marcar atrasado el crédito por ellas.
+    const delHogarAl = (pago) =>
+      t.tipo === 'credito_almacen'
+        ? hogarSinPagar.filter((q) => q.metodoPagoId === t.id && q.fecha <= pago).reduce((acc, q) => acc + q.monto, 0)
+        : 0;
     res.set(t.id, item);
     if (!t.diaPago) continue;
     let proximo = diaDelMes(hoy.getUTCFullYear(), hoy.getUTCMonth(), t.diaPago);
@@ -176,8 +194,14 @@ export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) 
       return Math.max(0, deuda - despues.reduce((acc, c) => acc + valor(c), 0));
     };
     const pagosTarjeta = pagos.filter((p) => p.tarjetaPagadaId === t.id);
-    item.proximoPago = { fecha: proximo, monto: debidoAl(proximo), registrado: pagosTarjeta.some((p) => p.fecha > anterior) };
-    const montoAnterior = debidoAl(anterior);
+    const montoProximo = debidoAl(proximo);
+    item.proximoPago = {
+      fecha: proximo,
+      monto: montoProximo,
+      delHogar: Math.min(montoProximo, delHogarAl(proximo)),
+      registrado: pagosTarjeta.some((p) => p.fecha > anterior),
+    };
+    const montoAnterior = Math.max(0, debidoAl(anterior) - delHogarAl(anterior));
     const pagoAnterior = pagosTarjeta.some((p) => p.fecha >= new Date(anterior.getTime() - 25 * DIA));
     if (montoAnterior > 0 && !pagoAnterior) item.atrasado = { fecha: anterior, monto: montoAnterior };
   }
