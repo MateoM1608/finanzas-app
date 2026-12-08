@@ -14,6 +14,7 @@ export function iconoDeMovimiento(tipo, mov) {
 export function etiquetaGasto(mov) {
   if (mov.estado === 'pendiente') return { texto: 'Pendiente', clase: 'badge-warning' };
   if (mov.metodoPago?.tipo === 'tarjeta_credito') return { texto: 'Con tarjeta', clase: 'badge-neutral' };
+  if (mov.metodoPago?.tipo === 'credito_almacen') return { texto: 'A crédito', clase: 'badge-neutral' };
   return { texto: 'Pagado', clase: 'badge-positive' };
 }
 

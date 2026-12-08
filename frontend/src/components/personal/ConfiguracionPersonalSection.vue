@@ -42,7 +42,7 @@ import {
   eliminarLimite,
 } from '../../api/limitesPersonales.js';
 import { extractErrorMessage } from '../../api/client.js';
-import { formatCurrency, formatDate, hoyISO, describirMetodo, formatUsd } from '../../utils/format.js';
+import { formatCurrency, formatDate, hoyISO, describirMetodo, formatUsd, esCredito } from '../../utils/format.js';
 import FormField from '../FormField.vue';
 import MetodoPagoForm from './MetodoPagoForm.vue';
 import AlertError from '../AlertError.vue';
@@ -398,7 +398,7 @@ async function onGuardarEditarGastoFijo(config) {
 
 // --- Ingresos fijos ---
 // Un ingreso entra a una cuenta, no a una tarjeta de crédito.
-const cuentasDeIngreso = computed(() => metodos.value.filter((m) => m.tipo !== 'tarjeta_credito'));
+const cuentasDeIngreso = computed(() => metodos.value.filter((m) => !esCredito(m)));
 const nombreCuenta = (id) => metodos.value.find((m) => m.id === id)?.nombre ?? null;
 const inf = reactive({
   nombre: '',

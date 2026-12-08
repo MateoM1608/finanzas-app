@@ -14,7 +14,7 @@ import { listarMiembros } from '../../api/hogares.js';
 import { extractErrorMessage } from '../../api/client.js';
 import { confirmar } from '../../composables/useConfirm.js';
 import { useAuthStore } from '../../stores/auth.js';
-import { formatCurrency, formatDate, hoyISO } from '../../utils/format.js';
+import { formatCurrency, formatDate, hoyISO, esCredito } from '../../utils/format.js';
 import AppIcon from '../AppIcon.vue';
 import AppModal from '../AppModal.vue';
 import AlertError from '../AlertError.vue';
@@ -60,7 +60,7 @@ onMounted(async () => {
   }
 });
 
-const cuentas = computed(() => metodos.value.filter((m) => m.tipo !== 'tarjeta_credito'));
+const cuentas = computed(() => metodos.value.filter((m) => !esCredito(m)));
 const nombreMiembro = (id) => (id === yo.value ? 'Tú' : (miembros.value.find((m) => m.id === id)?.nombre ?? '—'));
 const lista = computed(() => (pestana.value === 'hogar' ? datos.value?.hogar : datos.value?.personales) ?? []);
 const ordenada = computed(() => [...lista.value.filter((i) => i.activa), ...lista.value.filter((i) => !i.activa)]);

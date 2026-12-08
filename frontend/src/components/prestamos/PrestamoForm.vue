@@ -1,7 +1,7 @@
 <script setup>
 import { reactive, computed } from 'vue';
 import FormField from '../FormField.vue';
-import { formatCurrency, hoyISO } from '../../utils/format.js';
+import { formatCurrency, hoyISO, esCredito } from '../../utils/format.js';
 
 /**
  * Formulario para registrar un préstamo (personal o del hogar): nuevo (monto
@@ -53,7 +53,7 @@ const form = reactive({
 
 const esHogar = computed(() => props.ambito === 'hogar');
 const pagaYo = computed(() => !esHogar.value || form.pagoUsuarioId === props.usuarioId);
-const cuentas = computed(() => props.metodos.filter((m) => m.tipo !== 'tarjeta_credito'));
+const cuentas = computed(() => props.metodos.filter((m) => !esCredito(m)));
 const categoriasGasto = computed(() => props.categorias.filter((c) => c.aplicaA?.includes('gasto')));
 
 // Vista previa de la cuota (sin seguro), con la misma fórmula del backend.

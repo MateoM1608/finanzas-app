@@ -10,12 +10,15 @@ import AppIcon from '../AppIcon.vue';
 
 /**
  * Mis próximos meses: lo que ya tengo comprometido cada mes (mi parte del
- * hogar + mis fijos + mis cuotas) contra lo que espero recibir.
+ * hogar + el pago de cada tarjeta o crédito + mis fijos + mis cuotas) contra
+ * lo que espero recibir. Lo que se paga con tarjeta sale en el pago de la
+ * tarjeta, no en su fecha.
  */
 const proyeccion = ref(null);
 const loading = ref(true);
 const error = ref('');
 const mesAbierto = ref(null);
+const pagoAbierto = ref(null);
 
 async function cargar() {
   error.value = '';
@@ -47,6 +50,7 @@ const ESTILO = { borderRadius: 4, maxBarThickness: 40, borderSkipped: false, sta
 const COMPONENTES = [
   { campo: 'hogarCuentasFijas', label: 'Cuentas del hogar' },
   { campo: 'hogarCuotas', label: 'Cuotas del hogar' },
+  { campo: 'pagosCredito', label: 'Tarjetas y créditos' },
   { campo: 'fijosPersonales', label: 'Fijos personales' },
   { campo: 'cuotasPersonales', label: 'Cuotas personales' },
 ];
@@ -66,6 +70,7 @@ const TIPO_DETALLE = {
   hogarCuotas: 'Cuota hogar',
   fijosPersonales: 'Fijo',
   cuotasPersonales: 'Cuota',
+  pagoCredito: 'Pago de tarjeta o crédito',
   ingreso: 'Ingreso',
 };
 </script>
@@ -141,19 +146,44 @@ const TIPO_DETALLE = {
                 <td colspan="4" class="pb-3">
                   <p v-if="!m.detalle.length" class="empty !py-3">Sin movimientos proyectados este mes.</p>
                   <ul v-else class="panel-sunken divide-y divide-border px-3.5">
-                    <li v-for="(d, i) in m.detalle" :key="i" class="flex items-center justify-between gap-3 py-2">
-                      <span class="min-w-0">
-                        <span class="block truncate text-[13px] font-medium text-ink-primary">{{ d.nombre }}</span>
-                        <span class="block text-xs text-ink-tertiary">
-                          {{ formatDate(d.fecha) }} · {{ TIPO_DETALLE[d.tipo] }}<template v-if="d.estimado"> · estimado</template>
+                    <li v-for="(d, i) in m.detalle" :key="i" class="py-2">
+                      <div class="flex items-center justify-between gap-3">
+                        <span class="min-w-0">
+                          <span class="block truncate text-[13px] font-medium" :class="d.atrasado ? 'text-negative' : 'text-ink-primary'">{{ d.nombre }}</span>
+                          <span class="block text-xs text-ink-tertiary">
+                            <template v-if="d.atrasado">Pago vencido, súmalo a este mes</template>
+                            <template v-else>{{ formatDate(d.fecha) }} · {{ TIPO_DETALLE[d.tipo] }}</template>
+                            <template v-if="d.estimado"> · estimado</template>
+                            <template v-if="d.partes?.length">
+                              ·
+                              <button
+                                type="button"
+                                class="font-semibold text-accent"
+                                :aria-expanded="pagoAbierto === `${m.periodo}-${i}`"
+                                @click="pagoAbierto = pagoAbierto === `${m.periodo}-${i}` ? null : `${m.periodo}-${i}`"
+                              >
+                                {{ pagoAbierto === `${m.periodo}-${i}` ? 'Ocultar' : `Ver ${d.partes.length} ${d.partes.length === 1 ? 'cargo' : 'cargos'}` }}
+                              </button>
+                            </template>
+                          </span>
                         </span>
-                      </span>
-                      <span
-                        class="shrink-0 whitespace-nowrap text-[13px] font-medium"
-                        :class="d.tipo === 'ingreso' ? 'text-positive' : 'text-ink-primary'"
-                      >
-                        {{ d.tipo === 'ingreso' ? '+' : '−' }}{{ formatCurrency(d.monto) }}
-                      </span>
+                        <span
+                          class="shrink-0 whitespace-nowrap text-[13px] font-medium"
+                          :class="d.tipo === 'ingreso' ? 'text-positive' : d.atrasado ? 'text-negative' : 'text-ink-primary'"
+                        >
+                          {{ d.tipo === 'ingreso' ? '+' : '−' }}{{ formatCurrency(d.monto) }}
+                        </span>
+                      </div>
+                      <ul v-if="d.partes?.length && pagoAbierto === `${m.periodo}-${i}`" class="mt-1.5 space-y-1 border-l-2 border-border pl-3">
+                        <li v-for="(p, j) in d.partes" :key="j" class="flex justify-between gap-3 text-xs text-ink-secondary">
+                          <span class="min-w-0 truncate">{{ formatDate(p.fecha) }} · {{ p.nombre }}</span>
+                          <span class="shrink-0 whitespace-nowrap">{{ formatCurrency(p.monto) }}</span>
+                        </li>
+                        <li v-if="d.yaPagado" class="flex justify-between gap-3 text-xs text-ink-tertiary">
+                          <span>Ya pagado</span>
+                          <span class="shrink-0 whitespace-nowrap">−{{ formatCurrency(d.yaPagado) }}</span>
+                        </li>
+                      </ul>
                     </li>
                   </ul>
                 </td>

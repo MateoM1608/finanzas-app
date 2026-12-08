@@ -2,6 +2,7 @@ import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { calcularPagosTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
+import { esCredito } from '../../utils/tiposMetodo.js';
 
 /**
  * Informe de un método de pago del usuario (privado): lo que salió y entró
@@ -91,7 +92,7 @@ export async function obtenerInforme(usuarioActual, metodoId, periodo) {
     ].sort((a, b) => b.fecha - a.fecha),
     tarjeta: null,
   };
-  if (metodo.tipo !== 'tarjeta_credito') return informe;
+  if (!esCredito(metodo.tipo)) return informe;
 
   // --- Tarjeta de crédito ---
   const [deudas, cargos, pagos] = await Promise.all([

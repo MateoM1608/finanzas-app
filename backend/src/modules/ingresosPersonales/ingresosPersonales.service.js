@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { asegurarIngresosFijos } from '../../utils/instanciasFijasPersonales.js';
 import { requireEditableComoPersonal, datosAlMoverFijo, sincronizarOrigen, traducirChoque } from '../../utils/edicionMovimientos.js';
+import { esCredito } from '../../utils/tiposMetodo.js';
 
 const INCLUDE_INGRESO = {
   metodoPago: true,
@@ -18,12 +19,12 @@ export async function listarIngresosPersonales(usuarioId) {
   });
 }
 
-/** Un ingreso entra a una cuenta, no a una tarjeta de crédito. */
+/** Un ingreso entra a una cuenta, no a una tarjeta ni a un crédito. */
 async function requireCuentaDeIngreso(metodoPagoId) {
   if (!metodoPagoId) return;
   const metodo = await prisma.metodoPagoPersonal.findUnique({ where: { id: metodoPagoId }, select: { tipo: true } });
-  if (metodo?.tipo === 'tarjeta_credito') {
-    throw new HttpError(400, 'Un ingreso no entra a una tarjeta de crédito: elige una cuenta');
+  if (esCredito(metodo?.tipo)) {
+    throw new HttpError(400, 'Un ingreso no entra a una tarjeta ni a un crédito: elige una cuenta');
   }
 }
 

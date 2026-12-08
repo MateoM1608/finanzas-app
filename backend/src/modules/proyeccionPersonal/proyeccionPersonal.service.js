@@ -4,6 +4,8 @@ import { fechasDeFijo, claveOcurrencia } from '../../utils/instanciasFijas.js';
 import { fechasDeCuenta, periodoDeCuota } from '../../utils/cuentasFijas.js';
 import { obtenerSplitVigente } from '../../utils/reparto.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { TIPOS_CREDITO } from '../../utils/tiposMetodo.js';
+import { pagosDeCreditos } from '../../utils/pagosCredito.js';
 
 /**
  * "Mis próximos meses": lo que el usuario ya tiene comprometido en el mes
@@ -15,6 +17,12 @@ import { hoyUTC } from '../../utils/fechas.js';
  * personales. Los gastos personales que generan los cuadres del hogar
  * (origen cuadre_hogar) NO se suman aparte: son la misma plata que ya se
  * cuenta desde las tablas del hogar.
+ *
+ * Lo que se paga con una tarjeta o un crédito (Addi…) no sale en su fecha
+ * sino en el pago de ese crédito, como el extracto (`pagosCredito`): un fijo,
+ * una cuota o un gasto del hogar con tarjeta va solo ahí (lo del hogar,
+ * completo: la parte del otro vuelve en el cuadre). Lo atrasado de un crédito
+ * va al mes actual.
  */
 
 function claveMes(fecha) {
@@ -76,6 +84,7 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
       periodo: clave,
       hogarCuentasFijas: 0,
       hogarCuotas: 0,
+      pagosCredito: 0,
       fijosPersonales: 0,
       cuotasPersonales: 0,
       ingresosEsperados: 0,
@@ -83,20 +92,20 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
       detalle: [],
     });
   }
-  const sumar = (fecha, campo, monto, nombre, { estimado = false, tipo } = {}) => {
+  const sumar = (fecha, campo, monto, nombre, { estimado = false, tipo, extra } = {}) => {
     const mes = meses.get(claveMes(fecha));
     if (!mes || !monto) return;
     mes[campo] += monto;
     if (estimado) mes.estimado = true;
-    mes.detalle.push({ tipo: tipo ?? campo, nombre, fecha, monto, estimado });
+    mes.detalle.push({ tipo: tipo ?? campo, nombre, fecha, monto, estimado, ...extra });
   };
 
   // --- Personal: gastos fijos (usa el monto real de la fila si ya se generó) ---
-  const [configsGasto, gastosDeFijos, cuotasPersonales, configsIngreso, ingresosEnVentana] = await Promise.all([
+  const [configsGasto, gastosDeFijos, cuotasPersonales, configsIngreso, ingresosEnVentana, creditos] = await Promise.all([
     prisma.gastoFijoConfig.findMany({ where: { usuarioId, activo: true } }),
     prisma.gastoPersonal.findMany({
       where: { usuarioId, origenConfigId: { not: null }, fecha: { gte: inicio, lte: fin } },
-      select: { origenConfigId: true, fecha: true, monto: true },
+      select: { origenConfigId: true, fecha: true, monto: true, metodoPagoId: true },
     }),
     prisma.gastoPersonal.findMany({
       // Cuotas de compras a cuotas y de préstamos personales.
@@ -108,20 +117,41 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
       where: { usuarioId, fecha: { gte: inicio, lte: fin }, origen: { notIn: ORIGENES_NO_INGRESO } },
       select: { origenConfigId: true, fecha: true, monto: true, descripcion: true },
     }),
+    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: { in: TIPOS_CREDITO } }, select: { id: true } }),
   ]);
+  const esDeCredito = new Set(creditos.map((c) => c.id));
 
   // Una ocurrencia ya generada se reconoce por su fecha (o, en mensual, por su
   // mes: las anteriores al día ancla pueden tener otra fecha).
   const frecuenciaDe = new Map([...configsGasto, ...configsIngreso].map((c) => [c.id, c.frecuencia]));
   const llaveReal = (configId, fecha) => `${configId}|${claveOcurrencia(fecha, frecuenciaDe.get(configId))}`;
-  const realGasto = new Map(gastosDeFijos.map((g) => [llaveReal(g.origenConfigId, g.fecha), g.monto]));
+  const realGasto = new Map(gastosDeFijos.map((g) => [llaveReal(g.origenConfigId, g.fecha), g]));
+  // Ocurrencias de fijos con tarjeta o crédito que todavía no existen: van al pago del crédito.
+  const extrasCredito = [];
   for (const config of configsGasto) {
     for (const fecha of fechasDeFijo(config, fin).filter(enVentana)) {
-      const monto = realGasto.get(llaveReal(config.id, fecha)) ?? config.monto;
-      sumar(fecha, 'fijosPersonales', monto, config.nombre);
+      const real = realGasto.get(llaveReal(config.id, fecha));
+      const metodoId = real ? real.metodoPagoId : config.metodoPagoIdDefault;
+      if (esDeCredito.has(metodoId)) {
+        // Si ya existe, va en el pago del crédito como cargo real.
+        if (!real) extrasCredito.push({ metodoPagoId: metodoId, fecha, monto: config.monto, nombre: config.nombre });
+        continue;
+      }
+      sumar(fecha, 'fijosPersonales', real?.monto ?? config.monto, config.nombre);
     }
   }
+
+  // --- Tarjetas y créditos: lo que toca pagarles cada mes, como el extracto ---
+  const { pagos: pagosCredito, hogarEnCredito } = await pagosDeCreditos(usuarioId, { hoy, hasta: fin, extras: extrasCredito });
+  for (const p of pagosCredito) {
+    sumar(p.fecha, 'pagosCredito', p.monto, `Pago de ${p.nombre}${p.atrasado ? ' (atrasado)' : ''}`, {
+      tipo: 'pagoCredito',
+      extra: { atrasado: p.atrasado, yaPagado: p.yaPagado, partes: p.partes },
+    });
+  }
+
   for (const cuota of cuotasPersonales) {
+    if (esDeCredito.has(cuota.metodoPagoId)) continue; // ya va en el pago del crédito
     const total = (cuota.compra ?? cuota.prestamo).numeroCuotas;
     sumar(cuota.fecha, 'cuotasPersonales', cuota.monto, `${cuota.descripcion ?? 'Compra'} (${cuota.numeroCuota}/${total})`);
   }
@@ -185,6 +215,7 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
         const cuota =
           cuotaPorClave.get(`${concepto.id}|${fecha.getTime()}`) ??
           pagadaPorPeriodo.get(`${concepto.id}|${periodoDeCuota(concepto, fecha)}`);
+        if (cuota && hogarEnCredito.has(cuota.id)) continue; // la pagué con un crédito: va en su pago
         const miReparto = cuota?.repartos.find((r) => r.usuarioId === usuarioId);
         if (miReparto) {
           sumar(fecha, 'hogarCuentasFijas', miReparto.monto, concepto.nombre);
@@ -197,6 +228,7 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
       }
     }
     for (const cuota of cuotasCompras) {
+      if (hogarEnCredito.has(cuota.id)) continue; // la pagué con un crédito: va en su pago
       const miParte = cuota.repartos.find((r) => r.usuarioId === usuarioId)?.monto ?? 0;
       sumar(cuota.fecha, 'hogarCuotas', miParte, `${cuota.item} (${cuota.numeroCuota}/${(cuota.compra ?? cuota.prestamo).numeroCuotas})`);
     }
@@ -204,7 +236,7 @@ export async function obtenerProyeccion(usuarioActual, numeroMeses = 6) {
 
   return {
     meses: [...meses.values()].map((m) => {
-      const comprometido = m.hogarCuentasFijas + m.hogarCuotas + m.fijosPersonales + m.cuotasPersonales;
+      const comprometido = m.hogarCuentasFijas + m.hogarCuotas + m.pagosCredito + m.fijosPersonales + m.cuotasPersonales;
       return {
         ...m,
         comprometido,

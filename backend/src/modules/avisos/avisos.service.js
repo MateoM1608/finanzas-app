@@ -4,6 +4,7 @@ import { hoyUTC } from '../../utils/fechas.js';
 import { asegurarCuotasHogar, seVaAPagarSola } from '../../utils/cuentasFijas.js';
 import { notificar, TIPOS_VENCIMIENTO } from '../../utils/notificaciones.js';
 import { calcularPagosTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
+import { TIPOS_CREDITO } from '../../utils/tiposMetodo.js';
 
 /**
  * Avisos de lo que hay que pagar (entrega E2): lo atrasado, lo de hoy y lo de
@@ -79,7 +80,7 @@ export async function calcularAvisos(usuarioActual) {
 
   // --- Tarjetas: el día de pago se acerca o ya pasó sin registrar el pago ---
   const tarjetas = await prisma.metodoPagoPersonal.findMany({
-    where: { usuarioId, tipo: 'tarjeta_credito', diaPago: { not: null } },
+    where: { usuarioId, tipo: { in: TIPOS_CREDITO }, diaPago: { not: null } },
     select: { id: true, nombre: true },
   });
   if (tarjetas.length) {

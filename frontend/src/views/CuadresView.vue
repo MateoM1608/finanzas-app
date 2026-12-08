@@ -13,7 +13,7 @@ import { extractErrorMessage } from '../api/client.js';
 import { listarMetodosPago } from '../api/metodosPagoPersonales.js';
 import { useAuthStore } from '../stores/auth.js';
 import { confirmar } from '../composables/useConfirm.js';
-import { formatCurrency, formatDate, formatearBalances, hoyISO } from '../utils/format.js';
+import { formatCurrency, formatDate, formatearBalances, hoyISO, esCredito } from '../utils/format.js';
 import AppLayout from '../components/AppLayout.vue';
 import AppIcon from '../components/AppIcon.vue';
 import AppModal from '../components/AppModal.vue';
@@ -44,7 +44,7 @@ async function cargar() {
     const [abierto, cerrados, metodos] = await Promise.all([obtenerCuadreAbierto(), listarCuadres(), listarMetodosPago()]);
     borrador.value = abierto;
     historial.value = cerrados;
-    misMetodos.value = metodos.filter((m) => m.tipo !== 'tarjeta_credito');
+    misMetodos.value = metodos.filter((m) => !esCredito(m));
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {

@@ -10,6 +10,7 @@ import { calcularDeudaTarjetas } from '../metodosPagoPersonales/metodosPagoPerso
 import { obtenerResumenLimites } from '../limitesPersonales/limitesPersonales.service.js';
 import { armarInforme, cortesDelInforme } from '../../utils/informeGasto.js';
 import { hoyUTC } from '../../utils/fechas.js';
+import { TIPOS_CREDITO } from '../../utils/tiposMetodo.js';
 
 const MESES_VENTANA = 6;
 
@@ -74,7 +75,7 @@ export async function obtenerResumenPersonal(usuarioActual, indiceCiclo = 0) {
         usuarioId,
         estado: 'pagado',
         ...hasta,
-        OR: [{ metodoPagoId: null }, { metodoPago: { tipo: { not: 'tarjeta_credito' } } }],
+        OR: [{ metodoPagoId: null }, { metodoPago: { tipo: { notIn: TIPOS_CREDITO } } }],
       },
       _sum: { monto: true },
     }),

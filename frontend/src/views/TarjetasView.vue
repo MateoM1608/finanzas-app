@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { listarCuentasYSinCuenta, registrarPagoTarjeta, crearMetodoPago, actualizarMetodoPago, guardarSaldoInicial, eliminarMetodoPago } from '../api/metodosPagoPersonales.js';
 import { obtenerInformeMetodo } from '../api/informeMetodos.js';
 import { extractErrorMessage } from '../api/client.js';
-import { formatCurrency, formatDate, hoyISO, describirMetodo, formatUsd, formatTrm, aCentavos } from '../utils/format.js';
+import { formatCurrency, formatDate, hoyISO, describirMetodo, formatUsd, formatTrm, aCentavos, esCredito, TIPOS_CREDITO } from '../utils/format.js';
 import AppLayout from '../components/AppLayout.vue';
 import AppIcon from '../components/AppIcon.vue';
 import AlertError from '../components/AlertError.vue';
@@ -70,6 +70,8 @@ const metodo = computed(() => metodos.value.find((m) => m.id === metodoId.value)
 // 'tarjeta' (lo normal) o 'extractos' (se abren con su botón).
 const vista = ref('tarjeta');
 const esTarjeta = computed(() => metodo.value?.tipo === 'tarjeta_credito');
+// Tarjeta o crédito de almacén (Addi…): lleva deuda y se le registran pagos.
+const esCreditoSel = computed(() => esCredito(metodo.value));
 
 async function cargarInforme() {
   const id = metodoId.value;
@@ -95,7 +97,7 @@ onMounted(async () => {
       '';
     await cargarInforme();
     if (pidioNuevo) formulario.value = { modo: 'nuevo' };
-    else if (pidioPagar && esTarjeta.value) abrirPago();
+    else if (pidioPagar && esCreditoSel.value) abrirPago();
   } catch (e) {
     error.value = extractErrorMessage(e);
   } finally {
@@ -116,11 +118,11 @@ watch([metodoId, mes], () => {
 
 // --- Carrusel ---
 const { oculto, cifra } = useOcultarSaldos();
-const ES_CREDITO = ['tarjeta_credito', 'credito_almacen'];
+const ES_CREDITO = TIPOS_CREDITO;
 // Primero las cuentas (donde está la plata), luego las tarjetas y créditos.
 const ordenados = computed(() => [...metodos.value].sort((a, b) => Number(ES_CREDITO.includes(a.tipo)) - Number(ES_CREDITO.includes(b.tipo))));
 const enCuentas = computed(() => metodos.value.filter((m) => !ES_CREDITO.includes(m.tipo)).reduce((s, m) => s + (m.saldo ?? 0), 0));
-const deudaTotal = computed(() => metodos.value.filter((m) => m.tipo === 'tarjeta_credito').reduce((s, m) => s + (m.deuda ?? 0), 0));
+const deudaTotal = computed(() => metodos.value.filter(esCredito).reduce((s, m) => s + (m.deuda ?? 0), 0));
 const TIPO_TEXTO = { efectivo: 'Efectivo', debito: 'Cuenta', tarjeta_credito: 'Crédito', credito_almacen: 'Crédito de almacén', otro: 'Cuenta' };
 const carrusel = ref(null);
 // Solo un gesto del usuario (dedo, rueda, arrastre) cambia la elegida al
@@ -290,7 +292,7 @@ const pagando = ref(false);
 // moneda: 'pesos' (la parte en pesos) o 'usd' (cuántos US$ cubre y cuántos pesos costó).
 const pago = reactive({ monto: '', fecha: '', desdeId: '', moneda: 'pesos', usd: '' });
 const guardandoPago = ref(false);
-const cuentasOrigen = computed(() => metodos.value.filter((m) => m.tipo !== 'tarjeta_credito'));
+const cuentasOrigen = computed(() => metodos.value.filter((m) => !esCredito(m)));
 
 const deudaPesos = computed(() => metodo.value?.deudaPesos ?? informe.value?.tarjeta?.deuda ?? 0);
 const deudaUsd = computed(() => metodo.value?.deudaUsd ?? 0);
@@ -369,7 +371,7 @@ async function onRegistrarPago() {
         <h1 class="text-[1.6rem] font-extrabold tracking-tight text-ink-primary">Tarjetas y cuentas</h1>
         <p class="mt-0.5 text-[13px] text-ink-tertiary">
           Disponible <span class="font-bold text-ink-primary">{{ cifra(enCuentas + sinCuenta) }}</span>
-          <template v-if="deudaTotal"> · Debes en tarjetas <span class="font-bold text-ink-primary">{{ cifra(deudaTotal) }}</span></template>
+          <template v-if="deudaTotal"> · Debes en tarjetas y créditos <span class="font-bold text-ink-primary">{{ cifra(deudaTotal) }}</span></template>
         </p>
         <p v-if="sinCuenta" class="mt-0.5 text-xs text-ink-tertiary">
           {{ cifra(Math.abs(sinCuenta)) }} {{ sinCuenta > 0 ? 'entraron' : 'salieron' }} sin cuenta asignada: ponles cuenta en Movimientos para que cada saldo cuadre.
@@ -465,7 +467,7 @@ async function onRegistrarPago() {
 
         <template v-else-if="informe && metodo">
           <!-- Tarjeta: lo que toca pagar, cupo y acciones -->
-          <template v-if="esTarjeta">
+          <template v-if="esCreditoSel">
             <section v-if="informe.tarjeta.atrasado" class="rounded-2xl border border-negative/25 bg-negative/[0.07] px-4 py-3">
               <p class="text-sm font-bold text-negative">Sin pagar desde el {{ formatDate(informe.tarjeta.atrasado.fecha) }}</p>
               <p class="text-xs text-ink-secondary">Debías {{ formatCurrency(informe.tarjeta.atrasado.monto) }} a esa fecha y no has registrado el pago.</p>
@@ -478,7 +480,8 @@ async function onRegistrarPago() {
                     <p class="text-2xl font-extrabold tracking-tight text-ink-primary">{{ cifra(informe.tarjeta.proximoPago.monto) }}</p>
                     <p class="text-xs text-ink-tertiary">
                       <template v-if="informe.tarjeta.proximoPago.registrado">Ya registraste un pago para esta fecha.</template>
-                      <template v-else>Como el extracto: lo comprado hasta el corte y la cuota del mes.</template>
+                      <template v-else-if="esTarjeta">Como el extracto: lo comprado hasta el corte y la cuota del mes.</template>
+                      <template v-else>Las cuotas que vencen hasta ese día.</template>
                     </p>
                   </template>
                   <template v-else>
@@ -573,7 +576,7 @@ async function onRegistrarPago() {
             </section>
           </div>
 
-          <div v-if="esTarjeta" class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <div v-if="esCreditoSel" class="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <!-- Compras a cuotas vivas -->
             <section class="card card-pad">
               <h2 class="section-title">Compras a cuotas vivas</h2>

@@ -13,7 +13,7 @@ import { listarMiembros } from '../../api/hogares.js';
 import { extractErrorMessage } from '../../api/client.js';
 import { confirmar } from '../../composables/useConfirm.js';
 import { useAuthStore } from '../../stores/auth.js';
-import { formatCurrency, formatDate, hoyISO } from '../../utils/format.js';
+import { formatCurrency, formatDate, hoyISO, esCredito } from '../../utils/format.js';
 import AppIcon from '../AppIcon.vue';
 import AlertError from '../AlertError.vue';
 import FormField from '../FormField.vue';
@@ -181,7 +181,7 @@ const verMovimientos = ref(null);
             <label class="label" :for="`meta-cuenta-${meta.id}`">{{ mov.tipo === 'aporte' ? 'Sale de' : 'Llega a' }}</label>
             <select :id="`meta-cuenta-${meta.id}`" v-model="mov.metodoPagoId" class="field">
               <option value="">Sin definir</option>
-              <option v-for="m in metodos.filter((x) => x.tipo !== 'tarjeta_credito')" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+              <option v-for="m in metodos.filter((x) => !esCredito(x))" :key="m.id" :value="m.id">{{ m.nombre }}</option>
             </select>
           </div>
           <p class="col-span-2 text-xs text-ink-tertiary">

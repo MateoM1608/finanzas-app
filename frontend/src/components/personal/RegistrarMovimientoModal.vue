@@ -11,7 +11,7 @@ import {
   convertirCompraPersonalAGasto,
 } from '../../api/comprasCuotas.js';
 import { extractErrorMessage } from '../../api/client.js';
-import { formatCurrency, hoyISO, modoCobroSugerido, formatTasa, aCentavos } from '../../utils/format.js';
+import { formatCurrency, hoyISO, modoCobroSugerido, formatTasa, aCentavos, esCredito } from '../../utils/format.js';
 import { registro, cerrarRegistro, avisarCambioPersonal } from '../../stores/registro.js';
 import AppModal from '../AppModal.vue';
 import FormField from '../FormField.vue';
@@ -36,7 +36,7 @@ const metodos = ref([]);
 const categoriasParaGasto = computed(() => categorias.value.filter((c) => c.aplicaA.includes('gasto')));
 const categoriasParaIngreso = computed(() => categorias.value.filter((c) => c.aplicaA.includes('ingreso')));
 // Un ingreso entra a una cuenta, no a una tarjeta de crédito.
-const cuentasDeIngreso = computed(() => metodos.value.filter((m) => m.tipo !== 'tarjeta_credito'));
+const cuentasDeIngreso = computed(() => metodos.value.filter((m) => !esCredito(m)));
 
 async function cargarCatalogos() {
   const [c, m] = await Promise.all([listarCategorias(), listarMetodosPago()]);

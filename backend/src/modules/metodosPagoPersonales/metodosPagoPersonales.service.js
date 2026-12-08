@@ -3,6 +3,7 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { aPesos, trmParaDeuda } from '../../utils/dolares.js';
 import { hoyUTC } from '../../utils/fechas.js';
 import { corteDelMes, moverCorte } from '../../utils/ciclosTarjeta.js';
+import { TIPOS_CREDITO, esCredito } from '../../utils/tiposMetodo.js';
 
 async function requireMetodoDelUsuario(usuarioId, id) {
   const metodo = await prisma.metodoPagoPersonal.findUnique({ where: { id } });
@@ -38,7 +39,7 @@ const compraHasta = (hasta) => ({
  * `hasta`: solo lo que había pasado hasta esa fecha (ciclos pasados).
  */
 export async function calcularDeudaTarjetasDetalle(usuarioId, hasta = null) {
-  const deTarjeta = { usuarioId, metodoPago: { tipo: 'tarjeta_credito' } };
+  const deTarjeta = { usuarioId, metodoPago: { tipo: { in: TIPOS_CREDITO } } };
   const sueltos = { AND: [deTarjeta, { estado: 'pagado' }, SUELTO, ...(hasta ? [{ fecha: { lte: hasta } }] : [])] };
   const cuotas = { AND: [deTarjeta, DE_COMPRA, ...(hasta ? [compraHasta(hasta)] : [])] };
   const pagosW = { usuarioId, estado: 'pagado', origen: 'pago_tarjeta', tarjetaPagadaId: { not: null }, ...(hasta ? { fecha: { lte: hasta } } : {}) };
@@ -121,7 +122,7 @@ function diaDelMes(anio, mes, dia) {
  */
 export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) {
   const [tarjetas, detalle] = await Promise.all([
-    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: 'tarjeta_credito' }, select: { id: true, diaPago: true, diaCorte: true } }),
+    prisma.metodoPagoPersonal.findMany({ where: { usuarioId, tipo: { in: TIPOS_CREDITO } }, select: { id: true, diaPago: true, diaCorte: true } }),
     calcularDeudaTarjetasDetalle(usuarioId),
   ]);
   const hayUsd = [...detalle.values()].some((d) => d.usd);
@@ -133,7 +134,7 @@ export async function calcularPagosTarjetas(usuarioId, { hoy = hoyUTC() } = {}) 
     prisma.gastoPersonal.findMany({
       where: {
         AND: [
-          { usuarioId, metodoPago: { tipo: 'tarjeta_credito' }, fecha: { gt: desde } },
+          { usuarioId, metodoPago: { tipo: { in: TIPOS_CREDITO } }, fecha: { gt: desde } },
           { OR: [DE_COMPRA, { AND: [SUELTO, { estado: 'pagado' }] }] },
         ],
       },
@@ -250,7 +251,7 @@ export async function listarMetodosPago(usuarioActual) {
   const entro = sumaDe(entradas);
   const salio = sumaDe(salidas);
   return metodos.map((m) => {
-    if (m.tipo !== 'tarjeta_credito') {
+    if (!esCredito(m.tipo)) {
       return { ...m, saldoInicial: publico(iniciales.get(m.id)), saldo: (entro.get(m.id) ?? 0) - (salio.get(m.id) ?? 0) };
     }
     const p = pagos.get(m.id);
@@ -330,13 +331,13 @@ export async function guardarSaldoInicial(usuarioActual, metodoId, { monto, fech
  */
 export async function registrarPagoTarjeta(usuarioActual, tarjetaId, data) {
   const tarjeta = await requireMetodoDelUsuario(usuarioActual.id, tarjetaId);
-  if (tarjeta.tipo !== 'tarjeta_credito') {
-    throw new HttpError(400, 'Solo se registran pagos de una tarjeta de crédito');
+  if (!esCredito(tarjeta.tipo)) {
+    throw new HttpError(400, 'Solo se registran pagos de una tarjeta o un crédito');
   }
   if (data.metodoPagoId) {
     const desde = await requireMetodoDelUsuario(usuarioActual.id, data.metodoPagoId);
-    if (desde.tipo === 'tarjeta_credito') {
-      throw new HttpError(400, 'Una tarjeta de crédito no se paga con otra tarjeta de crédito');
+    if (esCredito(desde.tipo)) {
+      throw new HttpError(400, 'Un crédito no se paga con otra tarjeta o crédito: elige una cuenta');
     }
   }
   return prisma.gastoPersonal.create({

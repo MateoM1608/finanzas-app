@@ -13,6 +13,7 @@ import {
   traducirChoque,
 } from '../../utils/edicionMovimientos.js';
 import { abonar, eliminarAbono } from '../prestamos/prestamos.service.js';
+import { esCredito } from '../../utils/tiposMetodo.js';
 
 const INCLUDE_GASTO = {
   metodoPago: true,
@@ -87,8 +88,8 @@ async function validarDolares(usuarioId, data, actual = null) {
 async function requirePagoTarjetaCoherente(usuarioId, gasto, data) {
   if (gasto.origen === 'pago_tarjeta' && data.metodoPagoId) {
     const metodo = await prisma.metodoPagoPersonal.findFirst({ where: { id: data.metodoPagoId, usuarioId }, select: { tipo: true } });
-    if (metodo?.tipo === 'tarjeta_credito') {
-      throw new HttpError(400, 'Una tarjeta no se paga con otra tarjeta de crédito');
+    if (esCredito(metodo?.tipo)) {
+      throw new HttpError(400, 'Un crédito no se paga con otra tarjeta o crédito: elige una cuenta');
     }
   }
 }

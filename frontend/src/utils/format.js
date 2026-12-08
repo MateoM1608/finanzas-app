@@ -103,9 +103,20 @@ export function describirMetodo(metodo) {
   return partes.join(' · ');
 }
 
-/** Modo de cobro sugerido para una compra a cuotas según el método. */
+/**
+ * Tarjeta de crédito o crédito de almacén (Addi…): lo que se compra con ellos
+ * sube su deuda y no baja el Disponible hasta pagarles desde una cuenta.
+ */
+export const TIPOS_CREDITO = ['tarjeta_credito', 'credito_almacen'];
+export const esCredito = (metodo) => TIPOS_CREDITO.includes(metodo?.tipo);
+
+/**
+ * Modo de cobro sugerido para una compra a cuotas según el método: con un
+ * crédito las cuotas se cobran solas en su fecha (se paga el crédito, no cada
+ * cuota); en efectivo se marcan a mano.
+ */
 export function modoCobroSugerido(metodo) {
-  return metodo && (metodo.tipo === 'credito_almacen' || metodo.tipo === 'efectivo') ? 'manual' : 'automatico';
+  return metodo && metodo.tipo === 'efectivo' ? 'manual' : 'automatico';
 }
 
 /** "2,1 % mensual" */

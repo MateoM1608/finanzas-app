@@ -6,7 +6,7 @@ import { actualizarIngreso, eliminarIngreso, cambiarMetodoIngreso } from '../../
 import { eliminarCompraPersonal } from '../../../api/comprasCuotas.js';
 import { confirmar } from '../../../composables/useConfirm.js';
 import { extractErrorMessage } from '../../../api/client.js';
-import { formatCurrency, formatDate, formatUsd } from '../../../utils/format.js';
+import { formatCurrency, formatDate, formatUsd, esCredito } from '../../../utils/format.js';
 import { editarGastoPersonal, editarIngresoPersonal, editarCompraPersonal } from '../../../stores/registro.js';
 import { useAuthStore } from '../../../stores/auth.js';
 import AppModal from '../../AppModal.vue';
@@ -202,8 +202,8 @@ function onEditarCompraDeCuota() {
           <dd class="font-medium text-ink-primary">{{ formatUsd(detalle.mov.montoUsd) }}</dd>
         </div>
       </dl>
-      <p v-if="detalle.mov.metodoPago?.tipo === 'tarjeta_credito'" class="text-[13px] text-ink-tertiary">
-        Cada cuota cuenta como pagada en su fecha de pago; la plata sale de tu cuenta cuando registras el pago de la tarjeta.
+      <p v-if="esCredito(detalle.mov.metodoPago)" class="text-[13px] text-ink-tertiary">
+        Cada cuota cuenta como pagada en su fecha de pago; la plata sale de tu cuenta cuando registras el pago de la {{ detalle.mov.metodoPago.tipo === 'tarjeta_credito' ? 'tarjeta' : 'deuda' }} en Tarjetas y cuentas.
       </p>
       <p v-if="detalle.mov.esHogar" class="text-[13px] text-ink-tertiary">
         Es una compra del hogar: se edita en Hogar → Gastos. Toca una cuota para elegir con qué cuenta la pagaste.
@@ -273,7 +273,7 @@ function onEditarCompraDeCuota() {
               <label for="det-metodo" class="sr-only">Cuenta</label>
               <select id="det-metodo" class="field !w-auto !py-1.5 !text-base sm:!text-[13px]" :value="detalle.mov.metodoPagoId ?? ''" @change="onCambiarMetodo($event.target.value)">
                 <option value="">Sin definir</option>
-                <option v-for="m in detalle.tipo === 'ingreso' ? metodos.filter((x) => x.tipo !== 'tarjeta_credito') : metodos" :key="m.id" :value="m.id">
+                <option v-for="m in detalle.tipo === 'ingreso' ? metodos.filter((x) => !esCredito(x)) : metodos" :key="m.id" :value="m.id">
                   {{ m.nombre }}
                 </option>
               </select>

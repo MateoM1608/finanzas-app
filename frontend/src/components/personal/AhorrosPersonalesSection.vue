@@ -4,7 +4,7 @@ import { obtenerResumenAhorros, registrarAporte, eliminarTransaccionAhorro } fro
 import { listarMetodosPago } from '../../api/metodosPagoPersonales.js';
 import { confirmar } from '../../composables/useConfirm.js';
 import { extractErrorMessage } from '../../api/client.js';
-import { formatCurrency, formatDate } from '../../utils/format.js';
+import { formatCurrency, formatDate, esCredito } from '../../utils/format.js';
 import AlertError from '../AlertError.vue';
 import AppIcon from '../AppIcon.vue';
 
@@ -32,7 +32,7 @@ const cuentaAporte = ref('');
 const enCajaAporte = ref(true);
 const metodos = ref([]);
 listarMetodosPago()
-  .then((m) => (metodos.value = m.filter((x) => x.tipo !== 'tarjeta_credito')))
+  .then((m) => (metodos.value = m.filter((x) => !esCredito(x))))
   .catch(() => {});
 const verMovimientosId = ref(null);
 const montoAporte = reactive({});
