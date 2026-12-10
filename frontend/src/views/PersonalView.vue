@@ -79,11 +79,22 @@ const paraPagar = computed(() => {
 });
 const atrasado = computed(() => paraPagar.value.find((a) => a.estado === 'atrasado') ?? null);
 const atrasados = computed(() => paraPagar.value.filter((a) => a.estado === 'atrasado').length);
+// Lo que queda del mes (se puede pagar por adelantado), para que la entrada no
+// desaparezca cuando no hay nada urgente.
+const delMes = computed(() => (avisos.value?.masAdelante ?? []).filter((a) => a.paraMi));
+const pendientesMes = computed(() => paraPagar.value.length + delMes.value.length);
+const totalMes = computed(() => [...paraPagar.value, ...delMes.value].reduce((s, a) => s + (a.monto ?? 0), 0));
 const verParaPagar = ref(false);
 const textoAtraso = (a) => (-a.dias === 1 ? 'venció ayer' : `atrasado ${-a.dias} días`);
 
 const acciones = computed(() => [
-  { id: 'pagar', texto: 'Para pagar', icono: 'calendar', insignia: paraPagar.value.length || null, insigniaClase: atrasados.value ? 'bg-negative' : 'bg-warning' },
+  {
+    id: 'pagar',
+    texto: 'Para pagar',
+    icono: 'calendar',
+    insignia: pendientesMes.value || null,
+    insigniaClase: atrasados.value ? 'bg-negative' : paraPagar.value.length ? 'bg-warning' : 'bg-ink-tertiary',
+  },
   { id: 'tarjetas', texto: 'Tarjetas', icono: 'creditCard', to: { name: 'tarjetas' } },
   { id: 'ahorros', texto: 'Ahorros', icono: 'piggy', to: { name: 'ahorros' } },
   { id: 'proyeccion', texto: 'Proyección', icono: 'trendingUp', to: { name: 'proyeccion' } },
@@ -193,6 +204,21 @@ async function verMovimientosDelCiclo(c) {
             </span>
           </span>
           <span class="flex shrink-0 items-center text-[13px] font-bold text-negative">Ver <AppIcon name="chevronRight" class="h-4 w-4" /></span>
+        </button>
+        <button
+          v-else-if="pendientesMes"
+          type="button"
+          class="flex w-full items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-left"
+          @click="verParaPagar = true"
+        >
+          <AppIcon name="calendar" class="h-5 w-5 shrink-0 text-ink-secondary" />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-bold text-ink-primary">Pagar lo del mes</span>
+            <span class="block truncate text-xs font-semibold text-ink-secondary">
+              Nada atrasado · {{ pendientesMes }} por pagar<template v-if="totalMes"> · {{ cifra(totalMes) }}</template>
+            </span>
+          </span>
+          <span class="flex shrink-0 items-center text-[13px] font-bold text-ink-primary">Ver <AppIcon name="chevronRight" class="h-4 w-4" /></span>
         </button>
         <AlertError :message="error" />
       </template>
