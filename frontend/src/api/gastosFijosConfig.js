@@ -15,3 +15,8 @@ export function actualizarGastoFijo(id, payload) {
 export function eliminarGastoFijo(id) {
   return api.delete(`/api/gastos-fijos-config/${id}`);
 }
+
+/** Crea ya la ocurrencia de un fijo manual (pendiente), para pagarla por adelantado. */
+export function crearOcurrenciaFijo(id, fecha) {
+  return api.post(`/api/gastos-fijos-config/${id}/ocurrencias`, { fecha }).then((r) => r.data.gasto);
+}

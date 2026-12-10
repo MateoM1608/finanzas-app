@@ -24,3 +24,6 @@ export const actualizarGastoFijoSchema = z.object({
   // Desde cuándo generar al reactivarlo o cambiarle la frecuencia (por defecto, hoy).
   generarDesde: fechaApp.optional(),
 });
+
+// Ocurrencia de un fijo que se crea antes de su fecha para pagarla por adelantado.
+export const ocurrenciaFijoSchema = z.object({ fecha: fechaApp });

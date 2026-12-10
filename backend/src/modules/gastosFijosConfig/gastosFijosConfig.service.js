@@ -1,7 +1,7 @@
 import { validarReferenciasPropias } from '../../utils/pertenencia.js';
 import { prisma } from '../../config/prisma.js';
 import { HttpError } from '../../middleware/errorHandler.js';
-import { datosEdicionFijo } from '../../utils/instanciasFijas.js';
+import { datosEdicionFijo, fechasDeFijo, claveOcurrencia } from '../../utils/instanciasFijas.js';
 import { hoyUTC } from '../../utils/fechas.js';
 
 async function requireConfigDelUsuario(usuarioId, id) {
@@ -46,4 +46,39 @@ export async function eliminarGastoFijo(usuarioActual, id) {
   }
 
   await prisma.gastoFijoConfig.delete({ where: { id } });
+}
+
+/**
+ * Crea ya (pendiente) la ocurrencia de un fijo manual que todavía no llega,
+ * para pagarla por adelantado desde "Para pagar". Queda igual a la que se
+ * generaría sola en su fecha, así que después no se repite. Si ya existe,
+ * devuelve esa.
+ */
+export async function crearOcurrenciaFijo(usuarioActual, id, fecha) {
+  const config = await requireConfigDelUsuario(usuarioActual.id, id);
+  if (!config.activo || config.modoCobro !== 'manual') {
+    throw new HttpError(409, 'Solo se adelanta un gasto fijo activo que se paga a mano');
+  }
+  const dia = new Date(fecha);
+  if (!fechasDeFijo(config, dia).some((f) => f.getTime() === dia.getTime())) {
+    throw new HttpError(400, 'Esa fecha no corresponde al calendario de este gasto fijo');
+  }
+  const clave = claveOcurrencia(dia, config.frecuencia);
+  const existentes = await prisma.gastoPersonal.findMany({ where: { origenConfigId: config.id } });
+  const existente = existentes.find((g) => claveOcurrencia(g.fechaOcurrencia ?? g.fecha, config.frecuencia) === clave);
+  if (existente) return existente;
+  return prisma.gastoPersonal.create({
+    data: {
+      usuarioId: usuarioActual.id,
+      origenConfigId: config.id,
+      monto: config.monto,
+      fecha: dia,
+      descripcion: config.nombre,
+      estado: 'pendiente',
+      esObligatorio: config.esObligatorio,
+      metodoPagoId: config.metodoPagoIdDefault,
+      categoriaId: config.categoriaId,
+      origen: 'app',
+    },
+  });
 }

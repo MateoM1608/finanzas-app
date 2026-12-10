@@ -5,6 +5,7 @@ import {
   postGastoFijo,
   patchGastoFijo,
   deleteGastoFijo,
+  postOcurrenciaFijo,
 } from './gastosFijosConfig.controller.js';
 
 export const gastosFijosConfigRouter = Router();
@@ -14,3 +15,4 @@ gastosFijosConfigRouter.get('/', getGastosFijos);
 gastosFijosConfigRouter.post('/', postGastoFijo);
 gastosFijosConfigRouter.patch('/:id', patchGastoFijo);
 gastosFijosConfigRouter.delete('/:id', deleteGastoFijo);
+gastosFijosConfigRouter.post('/:id/ocurrencias', postOcurrenciaFijo);

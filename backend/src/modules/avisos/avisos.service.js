@@ -5,6 +5,8 @@ import { asegurarCuotasHogar, seVaAPagarSola } from '../../utils/cuentasFijas.js
 import { notificar, TIPOS_VENCIMIENTO } from '../../utils/notificaciones.js';
 import { calcularPagosTarjetas } from '../metodosPagoPersonales/metodosPagoPersonales.service.js';
 import { TIPOS_CREDITO } from '../../utils/tiposMetodo.js';
+import { asegurarGastosFijos } from '../../utils/instanciasFijasPersonales.js';
+import { fechasDeFijo, claveOcurrencia } from '../../utils/instanciasFijas.js';
 
 /**
  * Avisos de lo que hay que pagar (entrega E2): lo atrasado, lo de hoy y lo de
@@ -12,6 +14,11 @@ import { TIPOS_CREDITO } from '../../utils/tiposMetodo.js';
  * dejan una notificación en la bandeja de quien tiene que pagar cada cosa:
  * una cuando se acerca, otra el día que vence y otra si queda atrasada.
  * Cuando algo se paga, sus notificaciones pendientes se marcan leídas solas.
+ *
+ * Aparte, `masAdelante`: lo que vence después de esos días y hasta el fin
+ * del mes, para pagarlo por adelantado (sin notificaciones). Incluye las
+ * ocurrencias de los gastos fijos manuales que todavía no se han generado
+ * (`tipo: gasto_fijo`): se crean al pagarlas.
  */
 
 export const DIAS_AVISO = 3;
@@ -42,13 +49,17 @@ export async function calcularAvisos(usuarioActual) {
   const usuarioId = usuarioActual.id;
   const hoy = hoyUTC();
   const limite = new Date(hoy.getTime() + DIAS_AVISO * DIA);
+  // Hasta dónde se mira: fin del mes (o los días de aviso, si pasan de mes).
+  const finMes = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 0));
+  const hasta = finMes > limite ? finMes : limite;
+  await asegurarGastosFijos(usuarioId);
 
   // --- Personales: gastos pendientes que se pagan a mano ---
   const pendientes = await prisma.gastoPersonal.findMany({
     where: {
       usuarioId,
       estado: 'pendiente',
-      fecha: { lte: limite },
+      fecha: { lte: hasta },
       origen: { not: 'pago_hogar' },
       AND: [
         { OR: [{ compraId: null }, { compra: { modoCobro: 'manual' } }] },
@@ -78,6 +89,31 @@ export async function calcularAvisos(usuarioActual) {
     );
   });
 
+  // --- Gastos fijos manuales cuya ocurrencia todavía no se ha generado ---
+  const fijos = await prisma.gastoFijoConfig.findMany({ where: { usuarioId, activo: true, modoCobro: 'manual' } });
+  if (fijos.length) {
+    const generados = await prisma.gastoPersonal.findMany({
+      where: { origenConfigId: { in: fijos.map((f) => f.id) } },
+      select: { origenConfigId: true, fecha: true, fechaOcurrencia: true },
+    });
+    for (const config of fijos) {
+      const yaEstan = new Set(
+        generados.filter((g) => g.origenConfigId === config.id).map((g) => claveOcurrencia(g.fechaOcurrencia ?? g.fecha, config.frecuencia)),
+      );
+      for (const fecha of fechasDeFijo(config, hasta)) {
+        if (fecha <= hoy || yaEstan.has(claveOcurrencia(fecha, config.frecuencia))) continue;
+        const dia = fecha.toISOString().slice(0, 10);
+        personales.push(
+          aviso(
+            { id: `fijo:${config.id}:${dia}`, tipo: 'gasto_fijo', ambito: 'personal', titulo: config.nombre, monto: config.monto, metodoPagoId: config.metodoPagoIdDefault, enlace: '/personal/configuracion', paraMi: true },
+            fecha,
+            hoy,
+          ),
+        );
+      }
+    }
+  }
+
   // --- Tarjetas: el día de pago se acerca o ya pasó sin registrar el pago ---
   const tarjetas = await prisma.metodoPagoPersonal.findMany({
     where: { usuarioId, tipo: { in: TIPOS_CREDITO }, diaPago: { not: null } },
@@ -88,7 +124,7 @@ export async function calcularAvisos(usuarioActual) {
     for (const t of tarjetas) {
       const p = pagos.get(t.id);
       // Si el anterior quedó sin pagar, se avisa ese (el próximo lo incluye).
-      const cual = p?.atrasado ?? (p?.proximoPago && !p.proximoPago.registrado && p.proximoPago.fecha <= limite ? p.proximoPago : null);
+      const cual = p?.atrasado ?? (p?.proximoPago && !p.proximoPago.registrado && p.proximoPago.fecha <= hasta ? p.proximoPago : null);
       // Las cuotas del hogar de un crédito de almacén tienen su propio aviso en el Hogar.
       const monto = (cual?.monto ?? 0) - (cual?.delHogar ?? 0);
       if (!cual || monto <= 0) continue;
@@ -109,7 +145,7 @@ export async function calcularAvisos(usuarioActual) {
     await asegurarCuotasHogar(hogarId, hoy);
     const [cuentas, cuotas, miembros] = await Promise.all([
       prisma.gastoRecurrenteInstancia.findMany({
-        where: { estado: 'por_pagar', fecha: { lte: limite }, concepto: { hogarId, activo: true } },
+        where: { estado: 'por_pagar', fecha: { lte: hasta }, concepto: { hogarId, activo: true } },
         include: {
           concepto: {
             select: { nombre: true, montoDefault: true, responsableUsuarioId: true, tipoMonto: true, pagoAutomatico: true, pagoAutomaticoDesde: true },
@@ -118,7 +154,7 @@ export async function calcularAvisos(usuarioActual) {
         orderBy: { fecha: 'asc' },
       }),
       prisma.gastoVariablePareja.findMany({
-        where: { hogarId, estado: 'por_pagar', fecha: { lte: limite }, OR: [{ compraId: { not: null } }, { prestamoId: { not: null } }] },
+        where: { hogarId, estado: 'por_pagar', fecha: { lte: hasta }, OR: [{ compraId: { not: null } }, { prestamoId: { not: null } }] },
         include: { compra: { select: { numeroCuotas: true, metodoPago: { select: { tipo: true } } } }, prestamo: { select: { numeroCuotas: true } } },
         orderBy: { fecha: 'asc' },
       }),
@@ -170,7 +206,14 @@ export async function calcularAvisos(usuarioActual) {
   }
 
   const porFecha = (a, b) => new Date(a.fecha) - new Date(b.fecha);
-  return { personales: personales.sort(porFecha), hogar: hogar.sort(porFecha), diasAviso: DIAS_AVISO };
+  const pronto = (a) => new Date(a.fecha) <= limite;
+  const masAdelante = [...personales, ...hogar].filter((a) => !pronto(a)).map((a) => ({ ...a, estado: 'este_mes' }));
+  return {
+    personales: personales.filter(pronto).sort(porFecha),
+    hogar: hogar.filter(pronto).sort(porFecha),
+    masAdelante: masAdelante.sort(porFecha),
+    diasAviso: DIAS_AVISO,
+  };
 }
 
 const FASE = { proximo: 'vence_pronto', hoy: 'vence_hoy', atrasado: 'atrasado' };

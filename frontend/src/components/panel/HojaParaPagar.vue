@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { obtenerAvisos } from '../../api/avisos.js';
 import { actualizarGasto } from '../../api/gastosPersonales.js';
+import { crearOcurrenciaFijo } from '../../api/gastosFijosConfig.js';
 import { listarMetodosPago } from '../../api/metodosPagoPersonales.js';
 import { pagarCuotaVariable, deshacerPagoCuotaVariable } from '../../api/gastosVariables.js';
 import { extractErrorMessage } from '../../api/client.js';
@@ -16,7 +17,8 @@ import FormField from '../FormField.vue';
 
 /**
  * "Para pagar": lo mío y lo del hogar que me toca, por urgencia (atrasado,
- * hoy, próximos días; lo del hogar aparte). Cada fila tiene la acción que le
+ * hoy, próximos días; lo del hogar aparte; y lo que queda del mes, para
+ * pagarlo por adelantado). Cada fila tiene la acción que le
  * corresponde: un gasto pendiente o una cuota manual abren una ventana para
  * confirmar o corregir valor, fecha y cuenta antes de pagar (y después hay
  * unos segundos para deshacer, que también devuelve los datos de antes); la
@@ -51,6 +53,9 @@ const avisos = computed(() => {
   if (!datos.value) return [];
   return [...datos.value.personales, ...datos.value.hogar.filter((a) => a.paraMi)];
 });
+// Lo que vence después de los próximos días y hasta el fin de mes (mío o a mi nombre).
+const masAdelante = computed(() => (datos.value?.masAdelante ?? []).filter((a) => a.paraMi));
+const todos = computed(() => [...avisos.value, ...masAdelante.value]);
 const porFecha = (a, b) => new Date(a.fecha) - new Date(b.fecha);
 const grupos = computed(() => {
   const personales = avisos.value.filter((a) => a.ambito === 'personal').sort(porFecha);
@@ -60,21 +65,24 @@ const grupos = computed(() => {
     { id: 'hoy', titulo: 'Hoy', color: 'bg-warning', filas: personales.filter((a) => a.estado === 'hoy') },
     { id: 'pronto', titulo: 'Próximos días', color: 'bg-ink-tertiary', filas: personales.filter((a) => a.estado !== 'atrasado' && a.estado !== 'hoy') },
     { id: 'hogar', titulo: 'Del hogar, a tu nombre', color: 'bg-accent', filas: hogar },
+    { id: 'mes', titulo: 'Más adelante este mes', color: 'bg-border', filas: [...masAdelante.value].sort(porFecha) },
   ].filter((g) => g.filas.length);
 });
-const total = computed(() => avisos.value.reduce((s, a) => s + (a.monto ?? 0), 0));
+const total = computed(() => todos.value.reduce((s, a) => s + (a.monto ?? 0), 0));
 
 function cuando(a) {
   if (a.estado === 'atrasado') return { texto: -a.dias === 1 ? 'venció ayer' : `atrasado ${-a.dias} días`, clase: 'text-negative font-semibold' };
   if (a.estado === 'hoy') return { texto: 'vence hoy', clase: 'text-warning font-semibold' };
   return { texto: a.dias === 1 ? 'mañana' : formatDate(a.fecha), clase: '' };
 }
-const ICONO = { gasto: 'receipt', cuota_compra: 'calendar', cuota_prestamo: 'receipt', tarjeta: 'creditCard', cuenta_hogar: 'home' };
+const ICONO = { gasto: 'receipt', gasto_fijo: 'receipt', cuota_compra: 'calendar', cuota_prestamo: 'receipt', tarjeta: 'creditCard', cuenta_hogar: 'home' };
 
-// Qué hace el botón de cada aviso.
-const idDe = (a) => String(a.id).split(':')[1];
+// Qué hace el botón de cada aviso. Un fijo que todavía no existía queda con
+// el id del gasto que se creó al pagarlo (para "Deshacer").
+const creados = new Map(); // aviso.id → id del gasto creado
+const idDe = (a) => creados.get(a.id) ?? String(a.id).split(':')[1];
 function accion(a) {
-  if (a.ambito === 'personal' && (a.tipo === 'gasto' || a.tipo === 'cuota_compra')) return { texto: 'Pagar', directa: true };
+  if (a.ambito === 'personal' && (a.tipo === 'gasto' || a.tipo === 'cuota_compra' || a.tipo === 'gasto_fijo')) return { texto: 'Pagar', directa: true };
   if (a.ambito === 'hogar' && a.tipo === 'cuota_compra') return { texto: 'Lo pagué', directa: true };
   if (a.tipo === 'tarjeta') return { texto: 'Pagar' };
   if (a.tipo === 'cuenta_hogar') return { texto: 'Lo pagué' };
@@ -102,8 +110,9 @@ function pagar(a) {
   confirmando.value = {
     aviso: a,
     monto: a.monto != null ? String(a.monto) : '',
-    // Lo del hogar se marca pagado hoy; lo personal conserva su fecha salvo que se cambie.
-    fecha: a.ambito === 'hogar' ? hoyISO() : String(a.fecha).slice(0, 10),
+    // Lo del hogar y lo que se adelanta se marca pagado hoy; lo personal ya
+    // vencido conserva su fecha salvo que se cambie.
+    fecha: a.ambito === 'hogar' || String(a.fecha).slice(0, 10) > hoyISO() ? hoyISO() : String(a.fecha).slice(0, 10),
     // Una cuota de un crédito de almacén (Addi…) se paga desde una cuenta.
     metodoPagoId: a.pideCuenta || metodos.value.find((m) => m.id === a.metodoPagoId)?.tipo === 'credito_almacen' ? cuentaSugerida() : a.metodoPagoId ?? '',
   };
@@ -117,13 +126,18 @@ async function confirmarPago() {
     if (a.ambito === 'hogar') {
       await pagarCuotaVariable(idDe(a), { fechaPago: c.fecha, ...(a.pideCuenta && { metodoPagoId: c.metodoPagoId || null }) });
     } else {
+      if (a.tipo === 'gasto_fijo' && !creados.has(a.id)) {
+        const [, configId, fecha] = String(a.id).split(':');
+        creados.set(a.id, (await crearOcurrenciaFijo(configId, fecha)).id);
+      }
       previos.set(a.id, { monto: a.monto, fecha: String(a.fecha).slice(0, 10), metodoPagoId: a.metodoPagoId ?? null });
       await actualizarGasto(idDe(a), { estado: 'pagado', monto: Number(c.monto), fecha: c.fecha, metodoPagoId: c.metodoPagoId || null });
     }
     confirmando.value = null;
     const t = setTimeout(() => {
       pagados.value.delete(a.id);
-      datos.value = { ...datos.value, personales: datos.value.personales.filter((x) => x.id !== a.id), hogar: datos.value.hogar.filter((x) => x.id !== a.id) };
+      const fuera = (l) => (l ?? []).filter((x) => x.id !== a.id);
+      datos.value = { ...datos.value, personales: fuera(datos.value.personales), hogar: fuera(datos.value.hogar), masAdelante: fuera(datos.value.masAdelante) };
     }, 5000);
     pagados.value.set(a.id, t);
     registro.version += 1;
@@ -155,17 +169,17 @@ onBeforeUnmount(() => pagados.value.forEach((t) => clearTimeout(t)));
 <template>
   <AppModal title="Para pagar" @close="emit('cerrar')">
     <div class="-mt-1">
-      <p v-if="avisos.length" class="text-[13px] text-ink-tertiary">
-        {{ avisos.length }} {{ avisos.length === 1 ? 'pendiente' : 'pendientes' }} · Total <span class="font-bold text-ink-primary">{{ formatCurrency(total) }}</span>
+      <p v-if="todos.length" class="text-[13px] text-ink-tertiary">
+        {{ todos.length }} {{ todos.length === 1 ? 'pendiente' : 'pendientes' }} este mes · Total <span class="font-bold text-ink-primary">{{ formatCurrency(total) }}</span>
       </p>
       <AlertError :message="error" class="mt-3" />
 
       <div v-if="cargando" class="mt-3 space-y-2" aria-busy="true">
         <div v-for="n in 4" :key="n" class="h-14 animate-pulse rounded-xl bg-surface-sunken" />
       </div>
-      <p v-else-if="!avisos.length" class="empty py-10">
+      <p v-else-if="!todos.length" class="empty py-10">
         <AppIcon name="check" class="mx-auto mb-2 h-6 w-6" />
-        No tienes nada por pagar en los próximos días.
+        No tienes nada más por pagar este mes.
       </p>
 
       <section v-for="g in grupos" :key="g.id" class="mt-4">

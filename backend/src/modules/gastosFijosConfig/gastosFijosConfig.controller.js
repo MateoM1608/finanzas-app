@@ -1,10 +1,11 @@
 import { asyncHandler } from '../../middleware/asyncHandler.js';
-import { crearGastoFijoSchema, actualizarGastoFijoSchema } from './gastosFijosConfig.schema.js';
+import { crearGastoFijoSchema, actualizarGastoFijoSchema, ocurrenciaFijoSchema } from './gastosFijosConfig.schema.js';
 import {
   listarGastosFijos,
   crearGastoFijo,
   actualizarGastoFijo,
   eliminarGastoFijo,
+  crearOcurrenciaFijo,
 } from './gastosFijosConfig.service.js';
 
 export const getGastosFijos = asyncHandler(async (req, res) => {
@@ -27,4 +28,10 @@ export const patchGastoFijo = asyncHandler(async (req, res) => {
 export const deleteGastoFijo = asyncHandler(async (req, res) => {
   await eliminarGastoFijo(req.usuario, req.params.id);
   res.status(204).send();
+});
+
+export const postOcurrenciaFijo = asyncHandler(async (req, res) => {
+  const { fecha } = ocurrenciaFijoSchema.parse(req.body);
+  const gasto = await crearOcurrenciaFijo(req.usuario, req.params.id, fecha);
+  res.status(201).json({ gasto });
 });
