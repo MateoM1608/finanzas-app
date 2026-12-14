@@ -57,17 +57,51 @@ const avisos = computed(() => {
 const masAdelante = computed(() => (datos.value?.masAdelante ?? []).filter((a) => a.paraMi));
 const todos = computed(() => [...avisos.value, ...masAdelante.value]);
 const porFecha = (a, b) => new Date(a.fecha) - new Date(b.fecha);
+// Las cuotas de un mismo crédito (Addi…) que vencen el mismo día son un solo
+// pago: se juntan en una fila con el total, y "Lo pagué" las paga todas.
+function juntarCredito(lista) {
+  const fuera = [];
+  const porClave = new Map();
+  for (const a of lista) {
+    if (!a.credito) {
+      fuera.push(a);
+      continue;
+    }
+    const clave = `${a.credito.id}:${String(a.fecha).slice(0, 10)}`;
+    if (!porClave.has(clave)) porClave.set(clave, []);
+    porClave.get(clave).push(a);
+  }
+  for (const [clave, items] of porClave) {
+    if (items.length === 1) {
+      fuera.push(items[0]);
+      continue;
+    }
+    const [primera] = items;
+    fuera.push({
+      ...primera,
+      id: `credito:${clave}`,
+      tipo: 'grupo_credito',
+      titulo: `Pago de ${primera.credito.nombre}`,
+      detalle: `${items.length} cuotas`,
+      monto: items.reduce((s, x) => s + (x.monto ?? 0), 0),
+      items,
+    });
+  }
+  return fuera;
+}
 const grupos = computed(() => {
   const personales = avisos.value.filter((a) => a.ambito === 'personal').sort(porFecha);
-  const hogar = avisos.value.filter((a) => a.ambito === 'hogar').sort(porFecha);
+  const hogar = juntarCredito(avisos.value.filter((a) => a.ambito === 'hogar')).sort(porFecha);
   return [
     { id: 'atrasado', titulo: 'Atrasado', color: 'bg-negative', filas: personales.filter((a) => a.estado === 'atrasado') },
     { id: 'hoy', titulo: 'Hoy', color: 'bg-warning', filas: personales.filter((a) => a.estado === 'hoy') },
     { id: 'pronto', titulo: 'Próximos días', color: 'bg-ink-tertiary', filas: personales.filter((a) => a.estado !== 'atrasado' && a.estado !== 'hoy') },
     { id: 'hogar', titulo: 'Del hogar, a tu nombre', color: 'bg-accent', filas: hogar },
-    { id: 'mes', titulo: 'Más adelante este mes', color: 'bg-border', filas: [...masAdelante.value].sort(porFecha) },
+    { id: 'mes', titulo: 'Más adelante este mes', color: 'bg-border', filas: juntarCredito(masAdelante.value).sort(porFecha) },
   ].filter((g) => g.filas.length);
 });
+// Cuántos pagos hay (las cuotas juntadas de un crédito cuentan como uno).
+const filas = computed(() => grupos.value.reduce((n, g) => n + g.filas.length, 0));
 const total = computed(() => todos.value.reduce((s, a) => s + (a.monto ?? 0), 0));
 
 function cuando(a) {
@@ -75,7 +109,7 @@ function cuando(a) {
   if (a.estado === 'hoy') return { texto: 'vence hoy', clase: 'text-warning font-semibold' };
   return { texto: a.dias === 1 ? 'mañana' : formatDate(a.fecha), clase: '' };
 }
-const ICONO = { gasto: 'receipt', gasto_fijo: 'receipt', cuota_compra: 'calendar', cuota_prestamo: 'receipt', tarjeta: 'creditCard', cuenta_hogar: 'home' };
+const ICONO = { grupo_credito: 'creditCard', gasto: 'receipt', gasto_fijo: 'receipt', cuota_compra: 'calendar', cuota_prestamo: 'receipt', tarjeta: 'creditCard', cuenta_hogar: 'home' };
 
 // Qué hace el botón de cada aviso. Un fijo que todavía no existía queda con
 // el id del gasto que se creó al pagarlo (para "Deshacer").
@@ -83,7 +117,7 @@ const creados = new Map(); // aviso.id → id del gasto creado
 const idDe = (a) => creados.get(a.id) ?? String(a.id).split(':')[1];
 function accion(a) {
   if (a.ambito === 'personal' && (a.tipo === 'gasto' || a.tipo === 'cuota_compra' || a.tipo === 'gasto_fijo')) return { texto: 'Pagar', directa: true };
-  if (a.ambito === 'hogar' && a.tipo === 'cuota_compra') return { texto: 'Lo pagué', directa: true };
+  if (a.ambito === 'hogar' && (a.tipo === 'cuota_compra' || a.tipo === 'grupo_credito')) return { texto: 'Lo pagué', directa: true };
   if (a.tipo === 'tarjeta') return { texto: 'Pagar' };
   if (a.tipo === 'cuenta_hogar') return { texto: 'Lo pagué' };
   return { texto: 'Pagar' };
@@ -123,7 +157,12 @@ async function confirmarPago() {
   ocupado.value = a.id;
   errorConfirmar.value = '';
   try {
-    if (a.ambito === 'hogar') {
+    if (a.tipo === 'grupo_credito') {
+      for (const x of a.items) {
+        if (!x.pagado) await pagarCuotaVariable(idDe(x), { fechaPago: c.fecha, metodoPagoId: c.metodoPagoId || null });
+        x.pagado = true;
+      }
+    } else if (a.ambito === 'hogar') {
       await pagarCuotaVariable(idDe(a), { fechaPago: c.fecha, ...(a.pideCuenta && { metodoPagoId: c.metodoPagoId || null }) });
     } else {
       if (a.tipo === 'gasto_fijo' && !creados.has(a.id)) {
@@ -136,7 +175,8 @@ async function confirmarPago() {
     confirmando.value = null;
     const t = setTimeout(() => {
       pagados.value.delete(a.id);
-      const fuera = (l) => (l ?? []).filter((x) => x.id !== a.id);
+      const ids = new Set([a.id, ...(a.items ?? []).map((x) => x.id)]);
+      const fuera = (l) => (l ?? []).filter((x) => !ids.has(x.id));
       datos.value = { ...datos.value, personales: fuera(datos.value.personales), hogar: fuera(datos.value.hogar), masAdelante: fuera(datos.value.masAdelante) };
     }, 5000);
     pagados.value.set(a.id, t);
@@ -152,7 +192,12 @@ async function deshacer(a) {
   clearTimeout(pagados.value.get(a.id));
   ocupado.value = a.id;
   try {
-    if (a.ambito === 'hogar') await deshacerPagoCuotaVariable(idDe(a));
+    if (a.tipo === 'grupo_credito') {
+      for (const x of a.items) {
+        if (x.pagado) await deshacerPagoCuotaVariable(idDe(x));
+        x.pagado = false;
+      }
+    } else if (a.ambito === 'hogar') await deshacerPagoCuotaVariable(idDe(a));
     else await actualizarGasto(idDe(a), { estado: 'pendiente', ...(previos.get(a.id) ?? {}) });
     pagados.value.delete(a.id);
     registro.version += 1;
@@ -170,7 +215,7 @@ onBeforeUnmount(() => pagados.value.forEach((t) => clearTimeout(t)));
   <AppModal title="Para pagar" @close="emit('cerrar')">
     <div class="-mt-1">
       <p v-if="todos.length" class="text-[13px] text-ink-tertiary">
-        {{ todos.length }} {{ todos.length === 1 ? 'pendiente' : 'pendientes' }} este mes · Total <span class="font-bold text-ink-primary">{{ formatCurrency(total) }}</span>
+        {{ filas }} {{ filas === 1 ? 'pendiente' : 'pendientes' }} este mes · Total <span class="font-bold text-ink-primary">{{ formatCurrency(total) }}</span>
       </p>
       <AlertError :message="error" class="mt-3" />
 
@@ -194,7 +239,7 @@ onBeforeUnmount(() => pagados.value.forEach((t) => clearTimeout(t)));
             <span class="min-w-0 flex-1">
               <span class="block truncate text-[15px] font-semibold" :class="pagados.has(a.id) ? 'text-ink-tertiary line-through' : 'text-ink-primary'">{{ a.titulo }}</span>
               <span class="block truncate text-xs text-ink-tertiary">
-                <template v-if="a.monto != null">{{ formatCurrency(a.monto) }} · </template><span :class="cuando(a).clase">{{ cuando(a).texto }}</span>
+                <template v-if="a.monto != null">{{ formatCurrency(a.monto) }} · </template><template v-if="a.detalle">{{ a.detalle }} · </template><span :class="cuando(a).clase">{{ cuando(a).texto }}</span>
               </span>
             </span>
             <button v-if="pagados.has(a.id)" type="button" class="btn-ghost btn-sm shrink-0" :disabled="ocupado === a.id" @click="deshacer(a)">Deshacer</button>
@@ -215,12 +260,18 @@ onBeforeUnmount(() => pagados.value.forEach((t) => clearTimeout(t)));
   </AppModal>
 
   <!-- Confirmar o corregir antes de pagar -->
-  <AppModal v-if="confirmando" :title="`Pagar ${confirmando.aviso.titulo}`" @close="confirmando = null">
+  <AppModal v-if="confirmando" :title="confirmando.aviso.items ? confirmando.aviso.titulo : `Pagar ${confirmando.aviso.titulo}`" @close="confirmando = null">
     <form class="grid grid-cols-1 gap-4 sm:grid-cols-2" @submit.prevent="confirmarPago">
       <p class="sm:col-span-2 text-[13px] text-ink-secondary">
         Revisa los datos: si algo cambió (el valor, el día o la cuenta), corrígelo aquí antes de pagar.
       </p>
       <AlertError :message="errorConfirmar" class="sm:col-span-2" />
+      <ul v-if="confirmando.aviso.items" class="sm:col-span-2 divide-y divide-border/70 rounded-xl bg-surface-sunken px-3 text-[13px]">
+        <li v-for="x in confirmando.aviso.items" :key="x.id" class="flex justify-between gap-3 py-2">
+          <span class="min-w-0 truncate text-ink-secondary">{{ x.titulo }}</span>
+          <span class="shrink-0 font-semibold text-ink-primary">{{ formatCurrency(x.monto ?? 0) }}</span>
+        </li>
+      </ul>
       <FormField
         v-model="confirmando.monto"
         type="number"

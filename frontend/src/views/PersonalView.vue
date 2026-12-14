@@ -82,7 +82,10 @@ const atrasados = computed(() => paraPagar.value.filter((a) => a.estado === 'atr
 // Lo que queda del mes (se puede pagar por adelantado), para que la entrada no
 // desaparezca cuando no hay nada urgente.
 const delMes = computed(() => (avisos.value?.masAdelante ?? []).filter((a) => a.paraMi));
-const pendientesMes = computed(() => paraPagar.value.length + delMes.value.length);
+// Las cuotas de un mismo crédito que vencen el mismo día cuentan como un pago.
+const pendientesMes = computed(
+  () => new Set([...paraPagar.value, ...delMes.value].map((a) => (a.credito ? `${a.credito.id}:${String(a.fecha).slice(0, 10)}` : a.id))).size,
+);
 const totalMes = computed(() => [...paraPagar.value, ...delMes.value].reduce((s, a) => s + (a.monto ?? 0), 0));
 const verParaPagar = ref(false);
 const textoAtraso = (a) => (-a.dias === 1 ? 'venció ayer' : `atrasado ${-a.dias} días`);

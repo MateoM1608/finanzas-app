@@ -155,7 +155,7 @@ export async function calcularAvisos(usuarioActual) {
       }),
       prisma.gastoVariablePareja.findMany({
         where: { hogarId, estado: 'por_pagar', fecha: { lte: hasta }, OR: [{ compraId: { not: null } }, { prestamoId: { not: null } }] },
-        include: { compra: { select: { numeroCuotas: true, metodoPago: { select: { tipo: true } } } }, prestamo: { select: { numeroCuotas: true } } },
+        include: { compra: { select: { numeroCuotas: true, metodoPago: { select: { id: true, nombre: true, tipo: true } } } }, prestamo: { select: { numeroCuotas: true } } },
         orderBy: { fecha: 'asc' },
       }),
       prisma.usuario.findMany({ where: { hogarId }, select: { id: true, nombre: true } }),
@@ -197,6 +197,8 @@ export async function calcularAvisos(usuarioActual) {
             paraMi: q.pagoUsuarioId === usuarioId,
             // Cuota de una compra con crédito de almacén: al pagarla se elige la cuenta.
             pideCuenta: q.compra?.metodoPago?.tipo === 'credito_almacen' && q.pagoUsuarioId === usuarioId,
+            // El crédito (privado de quien paga), para juntar las cuotas que se pagan el mismo día.
+            ...(q.compra?.metodoPago?.tipo === 'credito_almacen' && q.pagoUsuarioId === usuarioId && { credito: { id: q.compra.metodoPago.id, nombre: q.compra.metodoPago.nombre } }),
           },
           q.fecha,
           hoy,
