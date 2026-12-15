@@ -66,7 +66,12 @@ export async function calcularAvisos(usuarioActual) {
         { OR: [{ prestamoId: null }, { prestamo: { modoCobro: 'manual' } }] },
       ],
     },
-    include: { categoria: { select: { nombre: true } }, compra: { select: { descripcion: true, numeroCuotas: true } }, prestamo: { select: { nombre: true, numeroCuotas: true } } },
+    include: {
+      categoria: { select: { nombre: true } },
+      metodoPago: { select: { id: true, nombre: true, tipo: true } },
+      compra: { select: { descripcion: true, numeroCuotas: true } },
+      prestamo: { select: { nombre: true, numeroCuotas: true } },
+    },
     orderBy: { fecha: 'asc' },
   });
   const personales = pendientes.map((g) => {
@@ -83,6 +88,9 @@ export async function calcularAvisos(usuarioActual) {
         metodoPagoId: g.metodoPagoId,
         enlace: g.prestamoId ? '/patrimonio' : `/movimientos#gasto-${g.id}`,
         paraMi: true,
+        // Con un crédito de almacén (Addi…) ya va dentro del "Pago de …" de ese
+        // crédito: se muestra junto a él y se paga con él, no aparte.
+        ...(g.metodoPago?.tipo === 'credito_almacen' && { credito: { id: g.metodoPago.id, nombre: g.metodoPago.nombre }, incluidoEnPago: true }),
       },
       g.fecha,
       hoy,
@@ -130,7 +138,7 @@ export async function calcularAvisos(usuarioActual) {
       if (!cual || monto <= 0) continue;
       personales.push(
         aviso(
-          { id: `tarjeta:${t.id}:${cual.fecha.toISOString().slice(0, 10)}`, tipo: 'tarjeta', ambito: 'personal', titulo: `Pago de ${t.nombre}`, monto, enlace: `/personal/tarjetas?metodo=${t.id}`, paraMi: true },
+          { id: `tarjeta:${t.id}:${cual.fecha.toISOString().slice(0, 10)}`, tipo: 'tarjeta', ambito: 'personal', titulo: `Pago de ${t.nombre}`, monto, enlace: `/personal/tarjetas?metodo=${t.id}`, paraMi: true, credito: { id: t.id, nombre: t.nombre } },
           cual.fecha,
           hoy,
         ),

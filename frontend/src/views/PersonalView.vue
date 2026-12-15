@@ -86,7 +86,14 @@ const delMes = computed(() => (avisos.value?.masAdelante ?? []).filter((a) => a.
 const pendientesMes = computed(
   () => new Set([...paraPagar.value, ...delMes.value].map((a) => (a.credito ? `${a.credito.id}:${String(a.fecha).slice(0, 10)}` : a.id))).size,
 );
-const totalMes = computed(() => [...paraPagar.value, ...delMes.value].reduce((s, a) => s + (a.monto ?? 0), 0));
+// Una cuota que ya va dentro del pago de su crédito no se suma dos veces.
+const totalMes = computed(() => {
+  const lista = [...paraPagar.value, ...delMes.value];
+  const conPago = new Set(lista.filter((a) => a.tipo === 'tarjeta' && a.credito).map((a) => `${a.credito.id}:${String(a.fecha).slice(0, 10)}`));
+  return lista
+    .filter((a) => !(a.incluidoEnPago && conPago.has(`${a.credito.id}:${String(a.fecha).slice(0, 10)}`)))
+    .reduce((s, a) => s + (a.monto ?? 0), 0);
+});
 const verParaPagar = ref(false);
 const textoAtraso = (a) => (-a.dias === 1 ? 'venció ayer' : `atrasado ${-a.dias} días`);
 
